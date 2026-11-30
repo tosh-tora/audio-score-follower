@@ -25,12 +25,30 @@
     display: block; background: #000; visibility: hidden; }
   .deck.active { visibility: visible; }
   #panel { flex: 1; position: relative; display: flex; flex-direction: column;
-    justify-content: center; align-items: center; gap: 1.5vh; text-align: center; }
-  .label { font-size: 2.6vh; color: #aaa; }
+    justify-content: center; align-items: center; gap: 0.8vh; text-align: center; }
+  /* Movement theme colour (v.theme): ONLY a frame around the panel and the
+     band behind the movement number. Legibility comes first, so the text
+     colours, the black background and the status colours (confidence,
+     status badge, Berlioz's disc) are never tinted — a theme must not
+     compete with them. The band's label colour is v.theme_text, chosen
+     in Python for contrast (audience_panel.theme_text_color). */
+  #panel.themed { box-shadow: inset 0 0 0 1.2vh var(--theme); }
+  #movement.themed { background: var(--theme); color: var(--theme-text);
+    min-width: 12vh; padding: 0.4vh 2vw; border-radius: 1.2vh; }
+  .label { font-size: 5.2vh; color: #aaa; line-height: 1.1; }
   .big { font-size: 11vh; font-weight: bold; line-height: 1.05; }
   .mid { font-size: 7vh; font-weight: bold; line-height: 1.05; }
+  /* 楽章 / 拍: the word sits beside the number ("1 楽章", "3 拍") instead of
+     above it; the line that frees pays for the 1.2x number. 小節 goes
+     under its number. */
+  .inline { display: flex; align-items: baseline; gap: 0.8vw; }
+  .inline .mid { font-size: 8.4vh; }
+  .unit { font-size: 6.4vh; color: #aaa; }
   .gap { height: 2vh; }
-  #status { font-size: 3.6vh; font-weight: bold; padding: 0.6vh 1.2vw; border-radius: 0.8vh; }
+  /* Padding in em so it shrinks with the text when fitStatus() scales a
+     long word (曲を捕捉中) down to the panel width. */
+  #status { font-size: 7.2vh; font-weight: bold; padding: 0.15em 0.3em; border-radius: 0.2em;
+    white-space: nowrap; }
   .conf-good { color: #4cff4c; } .conf-mid { color: #ffb020; }
   .conf-low { color: #ff4c4c; } .conf-none { color: #666; }
   .st-tracking { background: #0a5c1f; } .st-checking { background: #8a6a00; }
@@ -89,12 +107,10 @@
 <div id="wrap">
   <div id="decks"></div>
   <div id="panel">
-    <div class="label">楽章</div>
-    <div class="mid" id="movement">--</div>
-    <div class="label">小節</div>
+    <div class="inline"><span class="mid" id="movement">--</span><span class="unit">楽章</span></div>
     <div class="big" id="measure">--</div>
-    <div class="label">拍</div>
-    <div class="mid" id="beat">--</div>
+    <div class="label">小節</div>
+    <div class="inline"><span class="mid" id="beat">--</span><span class="unit">拍</span></div>
     <div class="gap"></div>
     <div class="label">確信度</div>
     <div class="mid conf-none" id="confidence">--</div>
@@ -217,6 +233,13 @@
 
   window.asfUpdate = (v) => {
     document.getElementById("movement").textContent = v.movement;
+    const panel = document.getElementById("panel");
+    if (v.theme) {
+      panel.style.setProperty("--theme", v.theme);
+      panel.style.setProperty("--theme-text", v.theme_text);
+    }
+    panel.classList.toggle("themed", !!v.theme);
+    document.getElementById("movement").classList.toggle("themed", !!v.theme);
     document.getElementById("measure").textContent = v.measure;
     document.getElementById("beat").textContent = v.beat;
     const conf = document.getElementById("confidence");
@@ -225,9 +248,28 @@
     const st = document.getElementById("status");
     st.textContent = v.status;
     st.className = "st-" + v.status_level;
+    fitStatus();
     document.getElementById("manual").classList.toggle("on", !!v.manual);
     document.getElementById("berlioz").dataset.mood = v.manual ? "manual" : v.status_level;
   };
+
+  // The status word is as big as the panel allows: 3-character words
+  // (追随中) fit at full size, but 曲を捕捉中 / 見失い中 would run past
+  // the 280px panel of a 1280x800 screen, so they are scaled down to fit.
+  // Set in vh, not px, so it stays right when the window goes fullscreen
+  // after this ran; refitted on resize anyway since the panel's width/height
+  // ratio can change.
+  const STATUS_VH = 7.2;  // = #status font-size
+  function fitStatus() {
+    const st = document.getElementById("status");
+    st.style.fontSize = "";
+    // Keep clear of the theme frame (1.2vh) plus a margin on each side.
+    const room = document.getElementById("panel").clientWidth - 2 * 0.03 * innerHeight;
+    if (st.offsetWidth > room) {
+      st.style.fontSize = (STATUS_VH * room / st.offsetWidth) + "vh";
+    }
+  }
+  addEventListener("resize", fitStatus);
 
   // ---- Video movements (scene triggers, or one untracked playback
   // video). Python decides WHICH video and when; this only plays it.
