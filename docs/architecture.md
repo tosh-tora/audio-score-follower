@@ -25,6 +25,8 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 
 本番 OLTW のリファレンスが「実演奏の音響」になるため特徴空間の SN 比が上がる。全工程 Windows ネイティブで完結する (WSL2 不要)。
 
+同じ発想の先行研究（Arzt ら 2015、コンセルトヘボウでの実演）との比較は [related-work.md](related-work.md)。
+
 ## コード地図
 
 | 触る目的 | 場所 |
