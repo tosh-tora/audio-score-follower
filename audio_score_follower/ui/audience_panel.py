@@ -127,6 +127,11 @@ def contrast_ratio(a: str, b: str) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
+def _movement_label(state: dict):
+    mv_id = state.get("movement_id")
+    return mv_id if mv_id is not None else state.get("movement_number", 1)
+
+
 def theme_text_color(theme: str) -> str:
     """Black or white, whichever reads better on ``theme``.
 
@@ -185,7 +190,10 @@ def build_panel_view(
     return PanelView(
         # Not blanked while idle: which movement is about to start (or
         # just ended) is already known, unlike the measure and beat.
-        movement=str(state.get("movement_number", 1)),
+        # The audience sees the symphony's movement (config movements[].id),
+        # not the running order: with movement 2 skipped, the 3rd piece is
+        # movement 4. Falls back to the position when the config has no id.
+        movement=str(_movement_label(state)),
         measure="--" if idle else str(state.get("measure", "")),
         beat="--" if idle else str(int(state.get("beat_in_measure", 1.0))),
         confidence=conf_text,
