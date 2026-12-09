@@ -112,6 +112,31 @@ def test_reload_returns_to_first_frame_without_reset(tmp_path):
     assert app.state.get_all()["waiting_for_start"]
 
 
+def test_auto_start_tracked_load_clears_waiting_left_by_video(tmp_path, monkeypatch):
+    # loopback / wav は自動開始。動画楽章を再生せず N で追随楽章へ進んだとき、
+    # 動画側の「開始待ち」が残ると、追随中なのに操作画面は 待機中 のまま
+    # 「▶ 演奏開始」も「初期画面へ」も効かなくなる（実際に出たバグ）。
+    app, _, _ = _loaded(tmp_path)
+    assert app.state.get_all()["waiting_for_start"]
+    import audio_score_follower.main as main_mod
+    loaded = MagicMock(triggers=[], total_measures=10, xml_file="d.xml")
+    monkeypatch.setattr(main_mod, "load_movement", lambda *a, **k: loaded)
+    monkeypatch.setattr(main_mod, "FollowerWorker", MagicMock())
+    app._mic_mode = False
+    app._performance_started = True  # 自動開始モードの初期値
+    app.loopback = True
+    app.loopback_device = None
+    app.viz = None
+    app._deck_index = [None, None]
+    app.config.current_movement_idx = 0
+
+    assert app._load_current_movement() is True
+    s = app.state.get_all()
+    assert not s["waiting_for_start"]
+    assert app.is_performing()
+    assert not can_return_to_launcher(s)
+
+
 def test_tracked_movement_still_resets_its_deck(tmp_path):
     app, _ = _app(tmp_path)
     app._reset_screen_after_reload()

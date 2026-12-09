@@ -601,6 +601,14 @@ class AudioScoreFollowerApp:
             self.state.set_waiting_for_start(True)
             self.state.set_awaiting_first_sound(False)
             logger.info("Waiting for operator start (▶ 演奏開始 / L key)")
+        else:
+            # wav / loopback auto-start. Clear the flag explicitly: a
+            # playback movement left unstarted (N past its video) sets it,
+            # and set_movement() does not reset it. Left set, the console
+            # showed 待機中 over live tracking while is_performing() was
+            # True — 「▶ 演奏開始」 only flashed and 「初期画面へ」 was refused.
+            self.state.set_waiting_for_start(False)
+            self.state.set_awaiting_first_sound(False)
 
         self.cooldown.cleanup_old()
         self.trigger_engine.reset_for_movement()
