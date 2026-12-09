@@ -73,6 +73,14 @@ def test_waiting_still_shows_movement():
     assert (v.movement, v.measure) == ("3", "--")
 
 
+
+def test_movement_shows_config_id_not_running_order():
+    # 第2楽章を飛ばす演奏会: 3 曲目は第4楽章、4 曲目は第5楽章と出す
+    v = build_panel_view(_tracking(movement_id=4, movement_number=3), now=0.0)
+    assert v.to_js()["movement"] == "4"
+    v = build_panel_view(_tracking(waiting_for_start=True, movement_id=5, movement_number=4), now=0.0)
+    assert v.movement == "5"
+
 # ---------------------------------------------------------------- テーマ色
 def test_no_theme_by_default():
     js = build_panel_view(_tracking(), now=0.0).to_js()
