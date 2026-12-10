@@ -13,7 +13,7 @@ paths:
 
 要点だけ（詳細と根拠は docs/oltw.md）:
 
-- **lock-in は二段構え**で、`freeze()` の意味が前後で変わる。lock-in 前 = 位置固定、lock-in 後 = 慣性進行
+- **lock-in は二段構え**で、`freeze()` の意味が前後で変わる。lock-in 前 = 位置固定、lock-in 後 = 慣性進行。ただし現状の `main.py` は lock-in 後に `freeze()` を呼ばないので、本番で慣性は発動しない（docs/oltw.md「現状のアプリでは慣性に入らない」）
 - **慣性に入るトリガーは `freeze()` のみ。** 低 confidence 単独で慣性に入れる変更は入れない（別演奏カバレッジ 100%→34% の regression 実績）
 - `_current_ref_pos`（DP 所有）/ `_inertia_ref_pos`（慣性表示）/ `_display_ref_pos`（表示スルー）の**三層は混ぜない**
 - 閾値の変更提案は、緩めた側の失敗が本番で致命的になり得る。数値の根拠は [docs/calibration.md](../../docs/calibration.md) にあり、曲を変えたら再校正手順に従う
