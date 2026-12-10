@@ -521,10 +521,12 @@ class ConfigLoader:
             # Hard cap on how long inertia may progress before falling
             # back to position-fixed mode. Past this horizon the
             # accumulated rate-estimate error can't be trusted; the
-            # operator must manually resync via → or L. 10s covers
-            # typical fermatas and tutti rests; for Bruckner-scale long
-            # rests, raise this to 20–30s in user config. Set 0.0 to
+            # operator must manually resync via → or L. Set 0.0 to
             # disable inertia entirely (legacy "freeze locks position").
+            # NOTE: the app never calls freeze() after lock-in (the gate
+            # only governs until the performance is confirmed, Issue #13),
+            # so raising this does not help long rests in production —
+            # see docs/oltw.md「現状のアプリでは慣性に入らない」.
             "max_inertia_seconds": 10.0,
             # Maximum gap (ref frames) between DP estimate and inertia
             # position for _maybe_resync_from_dp to accept the DP and

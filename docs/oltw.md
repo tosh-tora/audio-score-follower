@@ -14,7 +14,7 @@
 | 段階 | `_locked_in` | `freeze()` の意味 |
 |---|---|---|
 | 冒頭・初期化中 | `False` | **位置固定**。冒頭ノイズで誤った位置から慣性外挿しないため |
-| 曲の開始を捉えた以降 | `True` | **慣性進行**（直近 rate で位置を前進） |
+| 曲の開始を捉えた以降 | `True` | **慣性進行**（直近 rate で位置を前進）。ただし現状のアプリはこの段階で `freeze()` を呼ばない（→「現状のアプリでは慣性に入らない」） |
 
 lock-in 判定:
 
@@ -27,7 +27,21 @@ lock-in 判定:
 
 **`freeze()` のみ** が慣性入りのトリガー。lock-in 後に `freeze()` されると `_inertia_active=True` になり、以後 `process_frame()` は DP を裏で走らせつつ表示位置を慣性で前進させる。
 
-**低 DP confidence 単独では慣性に入らない。絶対に追加しない** — 別演奏カバレッジが 100% → 34% に落ちる regression を実測済み（→ [experiments.md](experiments.md#低-conf-自動-inertia-入り)）。
+**低 DP confidence 単独では慣性に入らない。絶対に追加しない** — 別演奏カバレッジが 100% → 34% に落ちる regression を実測済み（→ [experiments.md](experiments.md#低-conf-自動-inertia-入り)）。確信度が低い間も位置は DP が決め、トリガーの確信度床で発火だけが止まる。
+
+### 現状のアプリでは慣性に入らない
+
+OLTW 側の慣性の仕組み（下記の安全弁・DP 復帰経路）は残っているが、**現在のアプリ（`main.py`）には lock-in 後に `freeze()` を呼ぶ経路がない**。`freeze()` の呼び出し元は 3 つだけで、どれも lock-in 前に限られる:
+
+| 呼び出し元 | lock-in 後に届かない理由 |
+|---|---|
+| 楽章ロード時（マイクモード） | ロード直後は lock-in していない |
+| 「▶ 演奏開始」前の待機 | 押下前は lock-in していない |
+| silence gate の閉鎖 | gate が freeze/unfreeze を統治するのは押下から最初の gate 開放（または見切りスタート）まで。その間 OLTW は frozen のままフレームを処理しないので lock-in できない。確定後の gate は freeze を発火しない（Issue #13） |
+
+wav / loopback モードは gate 自体が無効で `freeze()` が呼ばれない。2 回目以降の押下による強制 lock-in も、その時点で既に frozen なら `freeze()` が early return するため慣性に入らない。
+
+したがって**本番の弱音・休符・フェルマータは慣性ではなく DP がそのまま追う**。残ったずれは mismatch 検知と操作者の → / ← で扱う。慣性の安全弁は、将来 lock-in 後の freeze 経路を戻すときの前提としてテストごと維持している。
 
 ### `_current_ref_pos` / `_inertia_ref_pos` / `_display_ref_pos` の三層分離
 
