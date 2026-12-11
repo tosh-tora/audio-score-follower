@@ -872,8 +872,10 @@ class AudioScoreFollowerApp:
         over silence.
 
         Subsequent presses (and all presses in wav/loopback auto-start
-        modes) fall through to the legacy force-lock-in, which arms
-        inertia at the conductor's downbeat.
+        modes) fall through to the legacy force-lock-in. That enables
+        mismatch detection and the 追随中 status; it no longer arms
+        inertia in practice, because nothing here calls freeze() after
+        lock-in (see docs/oltw.md「現状のアプリでは慣性に入らない」).
 
         A playback movement has no follower: the press plays its video.
 

@@ -1593,10 +1593,12 @@ class OnlineDTWFollower:
     def force_lock_in(self) -> None:
         """Externally force the lock-in latch ON.
 
-        Called from the GUI "楽章開始" button when the operator wants
-        to manually arm inertia mode before the auto lock-in conditions
-        are met — typically right at the conductor's downbeat so the
-        first few seconds of music can use inertia recovery if needed.
+        Called from the GUI 「▶ 演奏開始」 button (second and later
+        presses in mic mode, every press in wav/loopback) when the
+        operator wants lock-in before the auto conditions are met.
+        Lock-in enables mismatch detection and makes a later
+        ``freeze()`` enter inertia — but the app currently never
+        freezes after lock-in (docs/oltw.md「現状のアプリでは慣性に入らない」).
         Idempotent; subsequent calls are no-ops.
         """
         if self._locked_in:
