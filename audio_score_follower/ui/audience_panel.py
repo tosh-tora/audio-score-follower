@@ -22,7 +22,7 @@ only pulls in the stdlib tkinter module, no display needed).
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -31,8 +31,9 @@ from audio_score_follower.ui.common import confidence_level
 
 HOST_HTML = Path(__file__).parent / "audience" / "host.html"
 
-# Issue #8: the confidence number is refreshed once per second — the
-# per-frame value flickers too fast for an audience to read.
+# The confidence that grades the status is sampled once per second: the
+# per-frame value would flip the status word (and Berlioz's face) faster
+# than an audience can read.
 CONFIDENCE_REFRESH_SEC = 1.0
 # Issue #8: 「人が調整！」 stays up for about a second after a correction.
 MANUAL_FLASH_SEC = 1.0
@@ -44,28 +45,22 @@ LOST_CONFIDENCE_SEC = 3.0
 
 @dataclass(frozen=True)
 class PanelView:
-    movement: str
-    measure: str
-    beat: str
-    confidence: str
-    confidence_level: str  # "good" | "mid" | "low" | "none"
+    # The panel shows only Berlioz's face and the status word under it.
+    # Movement / measure / beat / confidence numbers were dropped: the
+    # audience reads the slides, and the face already says how it goes.
     status: str
     status_level: str  # "tracking" | "checking" | "acquiring" | "lost" | "waiting"
     manual: bool
-    # The movement's theme colour (movements[].theme_color) and the label
-    # colour drawn on it; both None when the movement has none.
-    theme: Optional[str] = None
-    theme_text: Optional[str] = None
-    # Not sent to the page: when ``confidence`` was last sampled, and
+    # Not sent to the page: the sampled confidence band that grades the
+    # status ("good" | "mid" | "low" | "none"), when it was sampled, and
     # since when it has been in the red band (None = it is not).
+    confidence_level: str = "none"
     confidence_sampled_at: float = 0.0
     low_since: Optional[float] = None
 
     def to_js(self) -> dict:
-        d = asdict(self)
-        d.pop("confidence_sampled_at")
-        d.pop("low_since")
-        return d
+        return {"status": self.status, "status_level": self.status_level,
+                "manual": self.manual}
 
 
 def resolve_status(
@@ -112,42 +107,6 @@ def resolve_status(
     return "追随中", "tracking", None
 
 
-def _luminance(hex_color: str) -> float:
-    """WCAG 2 relative luminance of "#RRGGBB"."""
-    def channel(c: int) -> float:
-        s = c / 255
-        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
-
-    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
-    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-
-
-def contrast_ratio(a: str, b: str) -> float:
-    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
-    return (la + 0.05) / (lb + 0.05)
-
-
-def _movement_label(state: dict):
-    mv_id = state.get("movement_id")
-    return mv_id if mv_id is not None else state.get("movement_number", 1)
-
-
-def theme_text_color(theme: str) -> str:
-    """Black or white, whichever reads better on ``theme``.
-
-    The movement number sits ON the theme colour, and the themes run from
-    near-white to near-black, so no fixed label colour works for all of
-    them. Picking the higher-contrast of the two guarantees at least 4.5:1
-    (WCAG AA) for any colour — legibility comes first on this screen.
-    """
-    black, white = "#000000", "#FFFFFF"
-    return black if contrast_ratio(theme, black) >= contrast_ratio(theme, white) else white
-
-
-def _confidence(conf: float) -> tuple[str, str]:
-    return f"{int(conf * 100)}%", confidence_level(conf)
-
-
 def build_panel_view(
     state: dict, now: float, last: Optional[PanelView] = None
 ) -> PanelView:
@@ -155,26 +114,24 @@ def build_panel_view(
 
     ``now`` is time.monotonic() (the clock ``manual_adjust_at`` uses).
     ``last`` is the previously built view; it carries the confidence
-    sample so the number only changes every CONFIDENCE_REFRESH_SEC.
+    sample so the status is regraded only every CONFIDENCE_REFRESH_SEC.
     """
     idle = bool(state.get("performance_ended") or state.get("waiting_for_start"))
 
     if idle:
-        conf_text, conf_level, sampled_at = "--", "none", now
+        conf_level, sampled_at = "none", now
     elif (
         last is not None
         and last.confidence_level != "none"
         and now - last.confidence_sampled_at < CONFIDENCE_REFRESH_SEC
     ):
-        conf_text, conf_level = last.confidence, last.confidence_level
-        sampled_at = last.confidence_sampled_at
+        conf_level, sampled_at = last.confidence_level, last.confidence_sampled_at
     else:
         conf = float(state.get("display_confidence", state.get("confidence", 0.0)))
-        conf_text, conf_level = _confidence(conf)
-        sampled_at = now
+        conf_level, sampled_at = confidence_level(conf), now
 
     # The status is graded off the SAMPLED confidence level, not the live
-    # one, so the word and the number on this screen always agree.
+    # one, so it changes at most once per CONFIDENCE_REFRESH_SEC.
     status, status_level, low_since = resolve_status(
         state,
         conf_level=conf_level,
@@ -185,25 +142,11 @@ def build_panel_view(
     adjusted_at = state.get("manual_adjust_at")
     manual = adjusted_at is not None and 0.0 <= now - adjusted_at < MANUAL_FLASH_SEC
 
-    theme = state.get("movement_theme_color")
-
     return PanelView(
-        # Not blanked while idle: which movement is about to start (or
-        # just ended) is already known, unlike the measure and beat.
-        # The audience sees the symphony's movement (config movements[].id),
-        # not the running order: with movement 2 skipped, the 3rd piece is
-        # movement 4. Falls back to the position when the config has no id.
-        movement=str(_movement_label(state)),
-        measure="--" if idle else str(state.get("measure", "")),
-        beat="--" if idle else str(int(state.get("beat_in_measure", 1.0))),
-        confidence=conf_text,
-        confidence_level=conf_level,
         status=status,
         status_level=status_level,
         manual=manual,
-        # Like the movement number, shown while idle too.
-        theme=theme,
-        theme_text=theme_text_color(theme) if theme else None,
+        confidence_level=conf_level,
         confidence_sampled_at=sampled_at,
         low_since=low_since,
     )

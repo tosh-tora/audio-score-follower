@@ -113,7 +113,16 @@ def test_minsize_stays_within_the_target_screen(root):
 def test_labels_use_the_song_wording_not_movements(root):
     """Issue #51: 操作者向けの表示は「N曲目 / 全M曲」「次の曲」。"""
     gui = _build(root, warnings=False)
-    assert gui.label_movement.cget("text") == "1曲目 / 全3曲"
+    assert gui.label_movement.cget("text") == "1曲目 / 全3曲（1楽章）"
+
+
+def test_console_names_the_same_movement_as_the_audience_panel(root):
+    # 第2楽章を飛ばす演奏会: 3 曲目は第4楽章（聴衆パネルと同じ config の id）
+    gui = _build(root, warnings=False)
+    gui.state.set_movement(movement_id=4, xml_file="x", triggers=[],
+                           movement_number=3, total_movements=4)
+    gui.update_display()
+    assert gui.label_movement.cget("text") == "3曲目 / 全4曲（4楽章）"
     assert gui.label_next_movement.cget("text").startswith("次の曲:")
 
 
