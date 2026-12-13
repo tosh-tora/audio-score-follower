@@ -32,6 +32,15 @@ from audio_score_follower.ui.common import confidence_level, pick_font_family
 
 logger = logging.getLogger(__name__)
 
+
+def movement_label(state: dict):
+    """The symphony's movement (config movements[].id), not the running
+    order: with movement 2 skipped, the 3rd piece is movement 4. Falls
+    back to the position when the config has no id."""
+    mv_id = state.get("movement_id")
+    return mv_id if mv_id is not None else state.get("movement_number", 1)
+
+
 # Font sizes. Tuned together against the 1200x800 budget documented in
 # the module docstring: the operator reads this from ~5m across the pit,
 # so everything that matters mid-performance (小節・確信度・モード) stays
@@ -737,9 +746,13 @@ class FollowerGUI:
 
             # 曲表示（例: 1曲目 / 全3曲）。config 上は movements だが、
             # 操作者が見るのは「何曲目か」なので表示はこちらに揃える。
+            # 括弧の「N楽章」は config の楽章 id（movement_label）—
+            # 第2楽章を飛ばす演奏会では 3 曲目が第4楽章になる。
             mv_num = state.get('movement_number', 1)
             mv_total = state.get('total_movements', 1)
-            self.label_movement.config(text=f"{mv_num}曲目 / 全{mv_total}曲")
+            self.label_movement.config(
+                text=f"{mv_num}曲目 / 全{mv_total}曲（{movement_label(state)}楽章）"
+            )
 
             # 「次の曲」インジケータ: 次があれば番号を、無ければ最終曲で
             # N が効かないことを明示する。

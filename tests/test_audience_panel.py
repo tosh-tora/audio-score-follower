@@ -7,11 +7,9 @@ from audio_score_follower.ui.audience_panel import (
     HOST_HTML,
     LOST_CONFIDENCE_SEC,
     build_panel_view,
-    contrast_ratio,
     pick_presentation_screen,
     resolve_decks,
     resolve_status,
-    theme_text_color,
     to_embed_url,
 )
 
@@ -52,69 +50,21 @@ def test_every_status_level_has_a_berlioz_face():
         assert f'[data-mood="{mood}"] .disc' in html, mood
 
 
-def test_waiting_hides_numbers():
-    v = build_panel_view(_tracking(waiting_for_start=True), now=0.0)
-    assert (v.measure, v.beat, v.confidence, v.confidence_level) == ("--", "--", "--", "none")
+def test_page_gets_only_the_status_and_the_flash():
+    # 聴衆パネルはベルリオーズの顔と状態ラベルだけ。楽章・小節・拍・確信度は出さない
+    js = build_panel_view(_tracking(movement_id=4, manual_adjust_at=0.0), now=0.5).to_js()
+    assert js == {"status": "追随中", "status_level": "tracking", "manual": True}
 
 
-def test_measure_and_beat():
-    v = build_panel_view(_tracking(), now=0.0)
-    assert (v.measure, v.beat) == ("17", "2")
-
-
-def test_movement_number():
-    v = build_panel_view(_tracking(movement_number=2), now=0.0)
-    assert v.to_js()["movement"] == "2"
-
-
-def test_waiting_still_shows_movement():
-    # どの楽章を待っているかは待機中も確定している（小節・拍とは違う）
-    v = build_panel_view(_tracking(waiting_for_start=True, movement_number=3), now=0.0)
-    assert (v.movement, v.measure) == ("3", "--")
-
-
-
-def test_movement_shows_config_id_not_running_order():
-    # 第2楽章を飛ばす演奏会: 3 曲目は第4楽章、4 曲目は第5楽章と出す
-    v = build_panel_view(_tracking(movement_id=4, movement_number=3), now=0.0)
-    assert v.to_js()["movement"] == "4"
-    v = build_panel_view(_tracking(waiting_for_start=True, movement_id=5, movement_number=4), now=0.0)
-    assert v.movement == "5"
-
-# ---------------------------------------------------------------- テーマ色
-def test_no_theme_by_default():
-    js = build_panel_view(_tracking(), now=0.0).to_js()
-    assert (js["theme"], js["theme_text"]) == (None, None)
-
-
-def test_theme_reaches_the_page_even_while_waiting():
-    v = build_panel_view(
-        _tracking(waiting_for_start=True, movement_theme_color="#7E3FA6"), now=0.0
-    )
-    assert (v.to_js()["theme"], v.to_js()["theme_text"]) == ("#7E3FA6", "#FFFFFF")
-
-
-@pytest.mark.parametrize("theme, text", [
-    ("#F3EEE2", "#000000"),  # 白いドレス
-    ("#F2C230", "#000000"),  # 黄色
-    ("#8FB35E", "#000000"),  # 緑
-    ("#7E3FA6", "#FFFFFF"),  # 紫
-    ("#5A0A14", "#FFFFFF"),  # 魔女（黒に近い赤）
-])
-def test_theme_label_color(theme, text):
-    assert theme_text_color(theme) == text
-
-
-@pytest.mark.parametrize("theme", [f"#{v:02X}{v:02X}{v:02X}" for v in range(0, 256, 5)]
-                         + ["#FF0000", "#00FF00", "#0000FF", "#777777", "#767676"])
-def test_theme_label_always_meets_wcag_aa(theme):
-    # 文字の可視性が最優先: どのテーマ色でも楽章番号は 4.5:1 以上
-    assert contrast_ratio(theme, theme_text_color(theme)) >= 4.5
-
-
-def test_host_html_draws_the_theme():
+def test_host_html_draws_no_numbers():
     html = HOST_HTML.read_text(encoding="utf-8")
-    assert "v.theme_text" in html and "--theme" in html
+    for gone in ('id="movement"', 'id="measure"', 'id="beat"', 'id="confidence"', "--theme"):
+        assert gone not in html, gone
+
+
+def test_waiting_samples_no_confidence():
+    v = build_panel_view(_tracking(waiting_for_start=True), now=0.0)
+    assert v.confidence_level == "none"
 
 
 # ---------------------------------------------------------------- 確信度
@@ -127,17 +77,18 @@ def test_confidence_color_breakpoints(conf, level):
 
 
 def test_confidence_refreshes_once_per_second():
+    # 毎フレームの確信度で状態（と顔）がパタパタしないよう、1 秒ごとに採り直す
     v0 = build_panel_view(_tracking(display_confidence=0.8), now=10.0)
     v1 = build_panel_view(_tracking(display_confidence=0.3), now=10.9, last=v0)
-    assert v1.confidence == "80%"
+    assert (v1.confidence_level, v1.status_level) == ("good", "tracking")
     v2 = build_panel_view(_tracking(display_confidence=0.3), now=11.0, last=v1)
-    assert (v2.confidence, v2.confidence_level) == ("30%", "low")
+    assert (v2.confidence_level, v2.status_level) == ("low", "checking")
 
 
 def test_confidence_samples_immediately_after_waiting():
     waiting = build_panel_view(_tracking(waiting_for_start=True), now=10.0)
     v = build_panel_view(_tracking(display_confidence=0.8), now=10.2, last=waiting)
-    assert v.confidence == "80%"
+    assert v.confidence_level == "good"
 
 
 # ---------------------------------------------------------------- 人が調整！
@@ -146,10 +97,6 @@ def test_manual_flash_lasts_about_a_second():
     assert build_panel_view(state, now=100.5).manual
     assert not build_panel_view(state, now=101.0).manual
     assert not build_panel_view(_tracking(), now=100.5).manual
-
-
-def test_to_js_omits_internal_timestamp():
-    assert "confidence_sampled_at" not in build_panel_view(_tracking(), now=0.0).to_js()
 
 
 # ---------------------------------------------------------------- モニター選択
@@ -272,11 +219,6 @@ def test_recovered_confidence_restarts_the_lost_timer():
 def test_inertia_is_lost_immediately_regardless_of_confidence():
     v = build_panel_view(_tracking(is_in_inertia=True, display_confidence=0.9), now=0.0)
     assert v.status_level == "lost"
-
-
-def test_low_since_is_not_sent_to_the_page():
-    v = build_panel_view(_tracking(display_confidence=0.1), now=0.0)
-    assert "low_since" not in v.to_js()
 
 
 # ------------------------------------- resolve_status（両画面の共通判定）
