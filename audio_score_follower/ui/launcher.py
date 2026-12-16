@@ -140,6 +140,10 @@ _HELP = {
         "特徴量と確信度の内訳をリアルタイム表示する別ウィンドウを開きます。"
         "追随の調子を詳しく見たいとき用で、本番では通常オフ。（CLI: --viz）"
     ),
+    "status_overlay": (
+        "聴衆向け画面の右下にベルリオーズの顔と追随状態を重ねて表示します。"
+        "オフにするとスライドだけを表示します。（CLI: --no-status-overlay）"
+    ),
     "build": (
         "楽譜(MusicXML)と参照演奏の録音から、追随に必要なデータと"
         "config.jsonを作成する画面を開きます。新しい曲を準備するときに使います。"
@@ -530,14 +534,17 @@ class _LauncherWindow:
         cell = self._spin_cell(frm_url, 2, self.var_cooldown, "秒", 0.0, 60.0, 0.5)
         self._help(frm_url, 2, "cooldown", label_cooldown)
 
-        # Debug toggles share the cooldown row (vertical budget: the
-        # movement table above takes up to five rows); their "?" badges
-        # sit inline instead of in the help column.
+        # The audience-overlay switch and the debug toggles share the
+        # cooldown row (vertical budget: the movement table above takes up
+        # to five rows); their "?" badges sit inline instead of in the
+        # help column.
         frm_dbg = ttk.Frame(cell)
         frm_dbg.pack(side="left", padx=(32, 0))
         self.var_verbose = tk.BooleanVar(value=False)
         self.var_viz = tk.BooleanVar(value=False)
+        self.var_status_overlay = tk.BooleanVar(value=True)
         for text, var, key in (
+            ("聴衆画面に顔と状態", self.var_status_overlay, "status_overlay"),
             ("詳細ログ", self.var_verbose, "verbose"),
             ("特徴量・確信度モニタを開く", self.var_viz, "viz"),
         ):
@@ -647,6 +654,7 @@ class _LauncherWindow:
         self.var_play_audio.set(bool(saved["play_audio"]))
         self.var_verbose.set(bool(saved["verbose"]))
         self.var_viz.set(bool(saved["viz"]))
+        self.var_status_overlay.set(bool(saved["status_overlay"]))
         self.var_silence.set(str(saved["silence_threshold_db"]))
         self.var_margin.set(str(saved["silence_margin_db"]))
         self.var_cooldown.set(str(saved["cooldown_seconds"]))
@@ -992,6 +1000,7 @@ class _LauncherWindow:
             cooldown_seconds=cooldown,
             silence_margin_db=margin,
             viz=bool(self.var_viz.get()),
+            status_overlay=bool(self.var_status_overlay.get()),
         )
 
     def _on_start(self) -> None:

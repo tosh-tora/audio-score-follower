@@ -3,8 +3,9 @@
   Audience screen (Issue #8): Google Slides over the whole window, with
   Berlioz and the tracking status overlaid in the bottom-right corner, in
   ONE Chromium window driven by core/slide_controller.py.
-  Opened as host.html?src=<.../embed URL>[&src=...] — one src per deck
-  (movements may each have their own deck). The page only draws what
+  Opened as host.html?src=<.../embed URL>[&src=...][&overlay=0] — one
+  src per deck (movements may each have their own deck); overlay=0 hides
+  the corner overlay. The page only draws what
   Python hands to window.asfUpdate(view) — all decisions live in
   ui/audience_panel.py so they stay testable.
 -->
@@ -48,6 +49,8 @@
     background: #ffd400; color: #000; font-size: 2.8vh; font-weight: bold;
     border-radius: 0.6vh; visibility: hidden; }
   #manual.on { visibility: visible; }
+  /* host.html?overlay=0 (--no-status-overlay): the slides alone. */
+  body[data-overlay="off"] #panel { display: none; }
   /* Berlioz: the face only mirrors v.status_level / v.manual — it never
      grades the status itself (resolve_status is the single source, #51).
      Read from the back of a hall, so: a status-coloured disc, thick lines,
@@ -177,7 +180,9 @@
   <video muted playsinline preload="auto"></video>
 </div>
 <script>
-  const srcs = new URLSearchParams(location.search).getAll("src");
+  const params = new URLSearchParams(location.search);
+  const srcs = params.getAll("src");
+  if (params.get("overlay") === "0") document.body.dataset.overlay = "off";
   // A video-only config has no deck; keep one blank frame so there is
   // always an active deck to focus.
   const frames = (srcs.length ? srcs : [null]).map(() => {

@@ -62,6 +62,13 @@ def test_host_html_draws_no_numbers():
         assert gone not in html, gone
 
 
+def test_host_html_hides_the_overlay_on_request():
+    # slide_controller が status_overlay=False で付ける ?overlay=0 を host.html が読む
+    html = HOST_HTML.read_text(encoding="utf-8")
+    assert 'params.get("overlay") === "0"' in html
+    assert 'body[data-overlay="off"] #panel { display: none; }' in html
+
+
 def test_waiting_samples_no_confidence():
     v = build_panel_view(_tracking(waiting_for_start=True), now=0.0)
     assert v.confidence_level == "none"

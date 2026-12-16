@@ -325,3 +325,27 @@ def test_no_reopen_after_stop(fake_pw):
     time.sleep(0.4)
     assert not reopened.is_set()
     assert len(fake_pw.pages) == n_pages
+
+
+def _goto_urls(fake_pw) -> list[str]:
+    return [c[1] for page in fake_pw.pages for c in page.calls if c[0] == "goto"]
+
+
+def test_overlay_is_shown_by_default(fake_pw):
+    sc, _ = _start(fake_pw)
+    try:
+        assert all("overlay=" not in u for u in _goto_urls(fake_pw))
+    finally:
+        sc.stop()
+
+
+def test_no_status_overlay_holds_for_a_reopened_window(fake_pw):
+    # --no-status-overlay はページの引数で渡すので、開き直した画面にも効く
+    sc, reopened = _start(fake_pw, status_overlay=False)
+    try:
+        fake_pw.pages[0].closed = True
+        assert reopened.wait(3.0)
+        urls = _goto_urls(fake_pw)
+        assert len(urls) == 2 and all("overlay=0" in u for u in urls)
+    finally:
+        sc.stop()

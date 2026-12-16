@@ -123,6 +123,7 @@ class AudioScoreFollowerApp:
         loopback_device=None,
         silence_threshold_db: float | None = None,
         viz: bool = False,
+        status_overlay: bool = True,
         allow_return_to_launcher: bool = False,
     ) -> None:
         logger.info(
@@ -141,6 +142,7 @@ class AudioScoreFollowerApp:
         self.play_audio = play_audio
         self.loopback = loopback
         self.viz = viz
+        self.status_overlay = status_overlay
         # loopback_device: CLI wins; fall back to config; None = OS default output
         self.loopback_device = (
             loopback_device
@@ -233,6 +235,7 @@ class AudioScoreFollowerApp:
         if decks or videos:
             self.slide_controller = SlideController(
                 slide_urls=decks, videos=videos,
+                status_overlay=self.status_overlay,
                 on_reopened=self._on_slide_screen_reopened,
             )
         else:
@@ -1125,6 +1128,10 @@ def main() -> int:
              "コスト曲線をリアルタイム表示する可視化ウィンドウを別途開く。"
              "追随本体には影響しない診断/デモ用。",
     )
+    parser.add_argument(
+        "--no-status-overlay", dest="status_overlay", action="store_false",
+        help="聴衆向け画面の右下にベルリオーズの顔と追随状態を重ねない（スライドだけを出す）。",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -1207,6 +1214,7 @@ def _run_app(opts: launch_options.LaunchOptions, *, allow_return_to_launcher: bo
             loopback_device=opts.loopback_device,
             silence_threshold_db=opts.silence_threshold_db,
             viz=opts.viz,
+            status_overlay=opts.status_overlay,
             allow_return_to_launcher=allow_return_to_launcher,
         )
         app.run()
