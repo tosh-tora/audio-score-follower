@@ -1,9 +1,11 @@
 <!doctype html>
 <!--
-  Audience screen (Issue #8): Google Slides on the left, tracking panel on
-  the right, in ONE Chromium window driven by core/slide_controller.py.
-  Opened as host.html?src=<.../embed URL>[&src=...] — one src per deck
-  (movements may each have their own deck). The page only draws what
+  Audience screen (Issue #8): Google Slides over the whole window, with
+  Berlioz and the tracking status overlaid in the bottom-right corner, in
+  ONE Chromium window driven by core/slide_controller.py.
+  Opened as host.html?src=<.../embed URL>[&src=...][&overlay=0] — one
+  src per deck (movements may each have their own deck); overlay=0 hides
+  the corner overlay. The page only draws what
   Python hands to window.asfUpdate(view) — all decisions live in
   ui/audience_panel.py so they stay testable.
 -->
@@ -14,11 +16,10 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
     font-family: "Meiryo", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif; }
-  #wrap { display: flex; height: 100vh; }
-  /* 1100 / 1280 of the production 1280x800 screen. The panel only holds
-     Berlioz and the status word, so the slides take the room the numbers
-     used to (a 16:9 deck: 1100x619 instead of 1000x563). */
-  #decks { width: 85.9375vw; height: 100vh; position: relative; flex: none; }
+  #wrap { position: relative; height: 100vh; }
+  /* The deck takes the whole screen (a 16:10 deck fills 1280x800); the
+     panel is overlaid on it, so the slides must keep its corner clear. */
+  #decks { position: absolute; inset: 0; }
   /* Every deck is loaded at startup and stacked here; switching movements
      only changes which one is visible, so it is instant and each hidden
      deck keeps its page. visibility, not display: a display:none iframe
@@ -26,25 +27,30 @@
   .deck { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
     display: block; background: #000; visibility: hidden; }
   .deck.active { visibility: visible; }
-  /* Berlioz and the status word, centred on the slide's vertical middle.
-     Black like the slides' dark-mode background, so the deck's letterbox
-     and the panel read as one surface.
-     min-width: 0: a flex item never shrinks below its content, so the
-     unscaled status word would widen the panel (and shrink the slides)
-     before fitStatus() gets to measure it. */
-  #panel { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column;
-    justify-content: center; align-items: center; gap: 1.5vh; text-align: center; }
+  /* Berlioz and the status word, overlaid in the bottom-right corner.
+     Sized in vh only, so it keeps its shape on any screen and its corner
+     scales with the slide: everything it draws (incl. the symbols that
+     stick out of the face) stays inside 20vh x 27.5vh from the corner —
+     160x220px on the 1280x800 screen, the area README tells deck authors
+     to keep clear. Change one and re-measure the other.
+     pointer-events: none so a click there still reaches the deck (the
+     operator never clicks this window, but it must not swallow one). */
+  #panel { position: absolute; right: 1.5vh; bottom: 1.5vh; width: 17.5vh;
+    display: flex; flex-direction: column; align-items: center; gap: 1vh;
+    text-align: center; pointer-events: none; }
   /* Padding in em so it shrinks with the text when fitStatus() scales a
      long word (曲を捕捉中) down to the panel width. */
-  #status { font-size: 7.2vh; font-weight: bold; padding: 0.15em 0.3em; border-radius: 0.2em;
-    white-space: nowrap; }
+  #status { font-size: 4.5vh; font-weight: bold; padding: 0.15em 0.3em; border-radius: 0.2em;
+    white-space: nowrap; line-height: 1.2; }
   .st-tracking { background: #0a5c1f; } .st-checking { background: #8a6a00; }
   .st-acquiring { background: #5c4a0a; }
   .st-lost { background: #7a0e0e; } .st-waiting { background: #333; }
-  #manual { position: absolute; left: 0; right: 0; top: 40%; padding: 2vh 0;
-    background: #ffd400; color: #000; font-size: 4.2vh; font-weight: bold;
-    visibility: hidden; }
+  #manual { position: absolute; left: 0; right: 0; top: 35%; padding: 0.8vh 0;
+    background: #ffd400; color: #000; font-size: 2.8vh; font-weight: bold;
+    border-radius: 0.6vh; visibility: hidden; }
   #manual.on { visibility: visible; }
+  /* host.html?overlay=0 (--no-status-overlay): the slides alone. */
+  body[data-overlay="off"] #panel { display: none; }
   /* Berlioz: the face only mirrors v.status_level / v.manual — it never
      grades the status itself (resolve_status is the single source, #51).
      Read from the back of a hall, so: a status-coloured disc, thick lines,
@@ -52,7 +58,7 @@
      (incl. tracking) stay still. No prefers-reduced-motion opt-out: with
      Windows' "Animation effects" off it would silently freeze every face
      on the show PC (it did in the prototype). */
-  #berlioz { height: 20vh; width: 20vh; overflow: visible; }
+  #berlioz { height: 15vh; width: 15vh; overflow: visible; }
   #berlioz .mood { display: none; }
   #berlioz .body { transform-box: view-box; }
   #berlioz text { font-weight: 900; stroke: #1a0e08; stroke-width: 4px;
@@ -174,7 +180,9 @@
   <video muted playsinline preload="auto"></video>
 </div>
 <script>
-  const srcs = new URLSearchParams(location.search).getAll("src");
+  const params = new URLSearchParams(location.search);
+  const srcs = params.getAll("src");
+  if (params.get("overlay") === "0") document.body.dataset.overlay = "off";
   // A video-only config has no deck; keep one blank frame so there is
   // always an active deck to focus.
   const frames = (srcs.length ? srcs : [null]).map(() => {
@@ -220,18 +228,15 @@
   };
 
   // The status word is as big as the panel allows: 3-character words
-  // (追随中) fit at full size only on a wide panel; on the 180px panel of a
-  // 1280x800 screen every word is scaled down to fit.
+  // (追随中) fit at full size, longer ones (曲を捕捉中) are scaled down to
+  // the panel width so the overlay never grows past its corner.
   // Set in vh, not px, so it stays right when the window goes fullscreen
-  // after this ran; refitted on resize anyway since the panel's width/height
-  // ratio can change.
-  const STATUS_VH = 7.2;  // = #status font-size
+  // after this ran; refitted on resize anyway.
+  const STATUS_VH = 4.5;  // = #status font-size
   function fitStatus() {
     const st = document.getElementById("status");
     st.style.fontSize = "";
-    // Keep a small margin (1vh) on each side: on a 180px panel every
-    // pixel of margin is taken off the word's size.
-    const room = document.getElementById("panel").clientWidth - 2 * 0.01 * innerHeight;
+    const room = document.getElementById("panel").clientWidth;
     if (st.offsetWidth > room) {
       st.style.fontSize = (STATUS_VH * room / st.offsetWidth) + "vh";
     }

@@ -268,6 +268,10 @@ class TestFromCliArgs:
     def test_empty_slide_url_normalised_to_none(self):
         assert from_cli_args(_namespace(slide_url="")).slide_url is None
 
+    def test_status_overlay_is_on_unless_turned_off(self):
+        assert from_cli_args(_namespace()).status_overlay is True
+        assert from_cli_args(_namespace(status_overlay=False)).status_overlay is False
+
 
 # ---------------------------------------------------------------- persistence
 class TestPersistence:
@@ -311,6 +315,14 @@ class TestPersistence:
         # when the LaunchOptions carries a value.
         assert "silence_threshold_db" not in settings
         assert settings["cooldown_seconds"] == 4.0
+
+    def test_status_overlay_off_survives_a_relaunch(self, config_file):
+        # 既定はオン。オフで開始したら次回のランチャーもオフで開く
+        assert read_launcher_settings(config_file)["status_overlay"] is True
+        opts = _mic_opts(config_file)
+        opts.status_overlay = False
+        save_launcher_settings(config_file, opts)
+        assert read_launcher_settings(config_file)["status_overlay"] is False
 
     def test_silence_threshold_never_persisted_and_legacy_key_removed(
         self, config_file

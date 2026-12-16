@@ -119,6 +119,7 @@ class SlideController:
         videos: Sequence[str] = (),
         headless: bool = False,
         viewport: Optional[dict] = None,
+        status_overlay: bool = True,
         on_reopened: Optional[Callable[[], None]] = None,
     ) -> None:
         """
@@ -133,6 +134,8 @@ class SlideController:
                 True only for automated tests.
             viewport: Optional viewport dict (``{"width": ..., "height": ...}``).
                 Default uses the OS window size.
+            status_overlay: Overlay Berlioz and the tracking status in
+                the bottom-right corner. False = the slides alone.
             on_reopened: Called (from the worker thread) after a closed
                 audience window was opened again, so the operator console
                 can say so.
@@ -141,6 +144,7 @@ class SlideController:
         self.videos = list(videos)
         self.headless = headless
         self.viewport = viewport
+        self.status_overlay = status_overlay
         # Startup probe failures, one human-readable line per bad file.
         self.video_problems: list[str] = []
         # Startup probe durations (seconds) of the videos that decode.
@@ -358,14 +362,22 @@ class SlideController:
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
 
-        host_url = HOST_HTML.as_uri()
+        params = []
         if self.slide_urls:
             embed_urls = [to_embed_url(u) for u in self.slide_urls]
-            host_url += "?" + urlencode([("src", u) for u in embed_urls])
+            params = [("src", u) for u in embed_urls]
             for i, u in enumerate(embed_urls):
                 logger.info("Opening audience screen with deck %d: %s", i + 1, u)
         else:
             logger.info("Opening audience screen without slides (video only)")
+        if not self.status_overlay:
+            # A page parameter, not a later call, so a reopened window is
+            # born without the overlay too.
+            params.append(("overlay", "0"))
+            logger.info("Audience screen without the status overlay")
+        host_url = HOST_HTML.as_uri()
+        if params:
+            host_url += "?" + urlencode(params)
         page.goto(host_url, wait_until="domcontentloaded")
         self._place_on_projector(context, page)
         if self.slide_urls:

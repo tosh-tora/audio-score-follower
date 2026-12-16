@@ -99,6 +99,11 @@ class LaunchOptions:
     # visualiser. Settable from both the CLI (--viz) and the launcher
     # checkbox, and persisted in the settings.launcher block.
     viz: bool = False
+    # Overlay Berlioz and the tracking status in the bottom-right corner of
+    # the audience screen. Off = the slides alone (a deck that needs its
+    # corner, or a show that wants no tracking cue). CLI
+    # --no-status-overlay / launcher checkbox, persisted like viz.
+    status_overlay: bool = True
 
     @property
     def effective_input_wav(self) -> Optional[Path]:
@@ -264,6 +269,7 @@ def from_cli_args(args) -> LaunchOptions:
         loopback_device=coerce_device(args.loopback_device),
         verbose=args.verbose,
         viz=getattr(args, "viz", False),
+        status_overlay=getattr(args, "status_overlay", True),
     )
 
 
@@ -274,6 +280,7 @@ _LAUNCHER_DEFAULTS = {
     "play_audio": False,
     "verbose": False,
     "viz": False,
+    "status_overlay": True,
     "mic_device_name": None,
     "loopback_device_name": None,
     "silence_margin_db": DEFAULT_SILENCE_MARGIN_DB,
@@ -465,6 +472,7 @@ def save_launcher_settings(
         "play_audio": bool(opts.play_audio),
         "verbose": bool(opts.verbose),
         "viz": bool(opts.viz),
+        "status_overlay": bool(opts.status_overlay),
         "mic_device_name": mic_device_name,
         "loopback_device_name": loopback_device_name,
         "silence_margin_db": float(opts.silence_margin_db),
