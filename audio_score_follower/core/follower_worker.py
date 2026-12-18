@@ -391,6 +391,15 @@ class FileWorker:
             self._onset_normalizer = None
         self._start_offset_sec = float(start_offset_sec)
         self._play_audio = bool(play_audio)
+        # sounddevice has ONE process-wide playback stream: sd.play replaces
+        # whatever is playing and sd.stop silences it. A worker stopped mid
+        # librosa.load (uninterruptible, can take seconds) outlives stop()'s
+        # join and used to call sd.play afterwards, clobbering the next
+        # movement's audio — then the app died natively. The lock makes
+        # "check stop → sd.play" atomic against stop(), and _playing lets
+        # stop() leave the stream alone unless this worker owns it.
+        self._play_lock = threading.Lock()
+        self._playing = False
 
         self._stop_event = threading.Event()
         self._worker_thread: Optional[threading.Thread] = None
@@ -430,8 +439,11 @@ class FileWorker:
         return self._ready_event.wait(timeout)
 
     def stop(self, timeout: float = 3.0) -> None:
-        self._stop_event.set()
-        if self._play_audio:
+        with self._play_lock:
+            self._stop_event.set()
+            owns_stream = self._playing
+            self._playing = False
+        if owns_stream:
             try:
                 import sounddevice as sd  # type: ignore
                 sd.stop()
@@ -455,6 +467,23 @@ class FileWorker:
             return self._last_result
 
     # -------------------------------------------------------- worker thread
+    def _start_playback(self, audio: np.ndarray) -> None:
+        """Called with ``_play_lock`` held (see __init__)."""
+        try:
+            import sounddevice as sd  # type: ignore
+            sd.play(audio, self._cfg.sample_rate)
+            self._playing = True
+            logger.info(
+                "FileWorker: playing audio through default output device "
+                "(sr=%d, %.2fs)",
+                self._cfg.sample_rate, len(audio) / self._cfg.sample_rate,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "FileWorker: sd.play failed (%s: %s); continuing without "
+                "audio playback", type(exc).__name__, exc,
+            )
+
     def _worker_loop(self) -> None:
         try:
             import librosa  # type: ignore — heavy
@@ -507,20 +536,12 @@ class FileWorker:
 
         self._ready_event.set()
 
-        if self._play_audio and self._realtime:
-            try:
-                import sounddevice as sd  # type: ignore
-                sd.play(audio, self._cfg.sample_rate)
-                logger.info(
-                    "FileWorker: playing audio through default output device "
-                    "(sr=%d, %.2fs)",
-                    self._cfg.sample_rate, len(audio) / self._cfg.sample_rate,
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "FileWorker: sd.play failed (%s: %s); continuing without "
-                    "audio playback", type(exc).__name__, exc,
-                )
+        with self._play_lock:
+            if self._stop_event.is_set():
+                logger.info("FileWorker stopped before playback; exiting without playing")
+                return
+            if self._play_audio and self._realtime:
+                self._start_playback(audio)
 
         t_next = time.monotonic()
         for j in range(n_frames):
