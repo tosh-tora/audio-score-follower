@@ -14,7 +14,8 @@ the app record the wall-clock time of forward re-anchors so its jump
 detector can suppress the expected post-seek jump.
 
 Firing conditions (all AND):
-  1. current measure == a trigger measure
+  1. current measure >= a trigger measure (reached or passed; see
+     ``_pick_due_trigger`` for why passed triggers still fire)
   2. smoothed confidence >= _TRIGGER_CONFIDENCE_FLOOR
   3. not flagged as mismatched
   4. CooldownTimer.should_trigger() allows it
@@ -130,24 +131,58 @@ class TriggerEngine:
                     time.sleep(interval)
                     continue
 
-                for trig in triggers:
-                    if trig["measure"] != current_measure:
-                        continue
-                    if current_measure in self._fired_trigger_measures:
-                        continue
-                    if not self.cooldown.should_trigger(current_measure):
-                        continue
-
+                trig = self._pick_due_trigger(triggers, current_measure)
+                if trig is not None:
+                    measure = int(trig["measure"])
                     action = trig.get("action", "right")
                     self.execute_action(action, source="auto", trigger=trig)
-                    self.cooldown.mark_triggered(current_measure)
+                    self.cooldown.mark_triggered(measure)
                     self.state.activate_cooldown(self._get_cooldown_seconds())
-                    self._fired_trigger_measures.add(current_measure)
-                    break
+                    self._fired_trigger_measures.add(measure)
             except Exception as exc:  # noqa: BLE001
                 logger.error("Trigger loop error: %s", exc, exc_info=True)
             time.sleep(interval)
         logger.info("Trigger loop exiting")
+
+    def _pick_due_trigger(
+        self, triggers: List[Dict], current_measure: int
+    ) -> Optional[Dict]:
+        """The trigger to fire now, or None.
+
+        A trigger is due once the count has REACHED OR PASSED its measure,
+        not only while the count sits exactly on it. Exact-match firing
+        lost any trigger whose measure the count never displayed — e.g.
+        the measure-1 trigger when tracking starts inside measure 2 — and
+        because a slide deck advances one key press at a time, one lost
+        press left every later slide one page behind for the rest of the
+        movement.
+
+        Slides: the LOWEST passed, unfired trigger, one per call. Each
+        fire starts the cooldown, so a count that jumped over several
+        triggers catches up one press per cooldown, and a wrong forward
+        jump cannot flip a run of slides at once (mismatch suppression in
+        the loop also holds them while the count is suspect).
+
+        Video movements: each trigger plays its OWN scene, so there is
+        nothing to catch up — replaying stale scenes would only flash
+        them. Fire the HIGHEST passed one and mark the skipped ones as
+        fired so they never play late.
+        """
+        due = [
+            t for t in triggers
+            if int(t["measure"]) <= current_measure
+            and int(t["measure"]) not in self._fired_trigger_measures
+            and self.cooldown.should_trigger(int(t["measure"]))
+        ]
+        if not due:
+            return None
+        if any("video" in t for t in triggers):
+            latest = max(due, key=lambda t: int(t["measure"]))
+            for t in due:
+                if t is not latest:
+                    self._fired_trigger_measures.add(int(t["measure"]))
+            return latest
+        return min(due, key=lambda t: int(t["measure"]))
 
     def _update_trigger_markers(
         self, triggers: List[Dict], current_measure: int
@@ -317,6 +352,18 @@ class TriggerEngine:
         self.cooldown.mark_triggered(measure)
         self.state.activate_cooldown(self._get_cooldown_seconds())
         self._fired_trigger_measures.add(measure)
+        current = int(self.state.get_all().get("measure") or 0)
+        if measure <= current:
+            # The pending trigger is one the count already passed without
+            # firing: the operator is only catching the SLIDE up. Seeking
+            # would drag a correct count back to that measure — pressing →
+            # to fix a slide left on the measure-1 trigger reset the count
+            # to 1. Only re-anchor when the trigger is ahead of the count.
+            logger.info(
+                "Manual sync: slide caught up to measure %d; count stays at %d",
+                measure, current,
+            )
+            return
         self._seek_oltw_to_ref_time(ref_t)
         logger.info(
             "Manual sync: OLTW re-anchored to measure %d (ref_t=%.2fs)",

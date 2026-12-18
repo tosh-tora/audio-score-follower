@@ -490,7 +490,7 @@ Windows ではリポジトリ直下の `launch_gui.bat` をダブルクリック
 
 | キー | 動作 |
 |------|------|
-| **→** / Space | 次のスライド + OLTW を次の trigger 小節に sync + 「post-seek catchup」で実演奏位置を自動検出 |
+| **→** / Space | 次のスライド + OLTW を次の trigger 小節に sync + 「post-seek catchup」で実演奏位置を自動検出。次の未発火 trigger が現在小節より前（通過済み）なら、スライドを送るだけで小節カウントは動かさない |
 | **←** | 前のスライド + OLTW を直前 trigger の手前に sync |
 | **N** | 次の曲をロード（config の `movements` の次の要素）。その曲に `slide_url` があれば聴衆画面のデッキも即座に切り替わる |
 | **P** | 前の曲に戻ってロード（N の押し間違いの取り消し用）。R と同じく戻った曲のデッキは 1 枚目から（measure 1 のトリガーで再び 2 枚目へ進む）。1 曲目では何もしない |

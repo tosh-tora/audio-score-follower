@@ -77,13 +77,14 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 
 - トリガーは `config.json` の `movements[].triggers[]` で定義: `{"measure": N, "action": "right"}`。action は `slide_controller._KEY_MAP` でブラウザキーに変換（未知の action はそのままキー名として送出）
 - `TriggerEngine` の専用スレッドが `_TRIGGER_POLL_HZ` (20Hz) で現在小節を監視
-- **発火条件（全て AND）**: ①小節一致 ②smoothed confidence ≥ `_TRIGGER_CONFIDENCE_FLOOR` (0.30) ③mismatch フラグが立っていない ④`CooldownTimer` が許可 ⑤その小節が未発火 ⑥`state.performance_ended` が False
+- **発火条件（全て AND）**: ①現在小節 ≥ トリガー小節（到達または通過） ②smoothed confidence ≥ `_TRIGGER_CONFIDENCE_FLOOR` (0.30) ③mismatch フラグが立っていない ④`CooldownTimer` が許可 ⑤その小節が未発火 ⑥`state.performance_ended` が False
+- **通過済みトリガーも発火する**（`_pick_due_trigger`）: 小節一致だけだと、カウントが一度も表示しなかった小節のトリガーを失う（追随が 2 小節目から始まると 1 小節目のトリガーが発火しない）。スライドはキー 1 回で 1 ページ進むので、1 つ取りこぼすと以後のスライドが楽章の終わりまで 1 枚遅れる。スライドの楽章では、通過済みで未発火のうち**最も小さい小節**を 1 回に 1 つ発火する。発火ごとにクールダウンが始まるので、複数のトリガーを飛び越えたときはクールダウン 1 回ごとに 1 枚ずつ追いつき、誤った前方ジャンプで一度に何枚も送られることはない。動画の楽章は各トリガーが自分の動画を流すので、通過済みのうち**最も大きい小節**だけを流し、飛ばしたシーンは発火済み扱いにする（後から流さない）
 - `_TRIGGER_CONFIDENCE_FLOOR` (0.30) が `lock_in_confidence` (0.45) より**意図的に低い**理由: 旧 InertiaEngine が担っていた「整列が安定するまで発火しない」ガードの代替で、起動直後の measure-1 誤発火だけ防げばよいため
 - `--slide-url` も `movements[].slide_url` も無いとき（かつ動画の楽章も無いとき）は `NullSlideController`（no-op）で**ドライラン**起動
 - **楽章ごとのデッキ**（`movements[].slide_url`、無ければ `--slide-url`）: `resolve_decks` が重複なしのデッキ一覧と楽章ごとの番号を決め、全デッキを起動時に並行で読み込んでおく。楽章ロード時に `main._load_movement` が `show_deck` → `set_mode` の順で呼ぶ（楽章間が短いので、切替は表示の入れ替えだけで再読み込みしない）。R の `reset_to_first` は表示中のデッキだけを再読み込みする
 - **動画の楽章**（トリガーに `video`。1 楽章は全トリガー video か全部無しかのどちらか）: `execute_action` はキーを送らず `_show_scene` に回す。"right" は **発火したトリガー自身の動画**を再生する（「次のファイル」ではないので、小節ジャンプで途中のトリガーが飛んでも後続がずれない）。"left"（手動 ←）は取り消したトリガーの 1 つ前の動画の最終フレームで静止（再生し直すとシーン内のコメントが二重に出る）。楽章ロード時に `main._load_movement` が `set_mode` で画面を切り替える。デッキの iframe は隠すだけなので、動画の楽章を挟んでもページ位置は保たれる
 - **動画再生の楽章**（楽章に `video`。`config.loader.is_playback_movement`）: `main._load_playback_movement` が楽譜・OLTW・worker を作らず `set_mode("video")` → `hold_video_start` で冒頭フレームを出す。トリガーは空なので `TriggerEngine` は何もしない。「▶ 演奏開始」(`manual_start`) が `play_video`、「■ 演奏終了」が `pause_video`。音源ファイル入力＋同時再生なら楽章の `input_wav` を `AudioPlayer` で一緒に鳴らし、`_stop_worker` で止める。R / P は `reset_to_first` を呼ばない（video モードの reset は黒にするため、ロードで戻した冒頭フレームが消える）。→/← は無効
-- 手動オーバライド: →/Space で次の未発火トリガーへ進めて発火済みにマーク + OLTW seek、← で直前の発火を取り消して戻る（発火順は小節順管理）
+- 手動オーバライド: →/Space で次の未発火トリガーへ進めて発火済みにマーク + OLTW seek（そのトリガーが現在小節以前＝通過済みなら、スライドを追いつかせるだけで seek しない。seek するとカウントがそのトリガー小節まで巻き戻る）、← で直前の発火を取り消して戻る（発火順は小節順管理）
 
 ### 演奏終了（「■ 演奏終了」ボタン / E キー、Issue #44）
 
