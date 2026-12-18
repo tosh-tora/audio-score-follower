@@ -84,7 +84,7 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 - **楽章ごとのデッキ**（`movements[].slide_url`、無ければ `--slide-url`）: `resolve_decks` が重複なしのデッキ一覧と楽章ごとの番号を決め、全デッキを起動時に並行で読み込んでおく。楽章ロード時に `main._load_movement` が `show_deck` → `set_mode` の順で呼ぶ（楽章間が短いので、切替は表示の入れ替えだけで再読み込みしない）。R の `reset_to_first` は表示中のデッキだけを再読み込みする
 - **動画の楽章**（トリガーに `video`。1 楽章は全トリガー video か全部無しかのどちらか）: `execute_action` はキーを送らず `_show_scene` に回す。"right" は **発火したトリガー自身の動画**を再生する（「次のファイル」ではないので、小節ジャンプで途中のトリガーが飛んでも後続がずれない）。"left"（手動 ←）は取り消したトリガーの 1 つ前の動画の最終フレームで静止（再生し直すとシーン内のコメントが二重に出る）。楽章ロード時に `main._load_movement` が `set_mode` で画面を切り替える。デッキの iframe は隠すだけなので、動画の楽章を挟んでもページ位置は保たれる
 - **動画再生の楽章**（楽章に `video`。`config.loader.is_playback_movement`）: `main._load_playback_movement` が楽譜・OLTW・worker を作らず `set_mode("video")` → `hold_video_start` で冒頭フレームを出す。トリガーは空なので `TriggerEngine` は何もしない。「▶ 演奏開始」(`manual_start`) が `play_video`、「■ 演奏終了」が `pause_video`。音源ファイル入力＋同時再生なら楽章の `input_wav` を `AudioPlayer` で一緒に鳴らし、`_stop_worker` で止める。R / P は `reset_to_first` を呼ばない（video モードの reset は黒にするため、ロードで戻した冒頭フレームが消える）。→/← は無効
-- 手動オーバライド: →/Space で次の未発火トリガーへ進めて発火済みにマーク + OLTW seek（そのトリガーが現在小節以前＝通過済みなら、スライドを追いつかせるだけで seek しない。seek するとカウントがそのトリガー小節まで巻き戻る）、← で直前の発火を取り消して戻る（発火順は小節順管理）
+- 手動オーバライド: →/Space で次の未発火トリガーへ進めて発火済みにマーク + OLTW seek。ただしカウントが信用できる（確信度が床以上・mismatch なし）うえでそのトリガーを通過済みなら、スライドを追いつかせるだけで seek しない（正しいカウントが巻き戻るため）。ずれ疑い中は通過済みでも seek する（→ が位置の補正手段なので）。動画の楽章の → は自動発火と同じく通過済みの最新シーンを選ぶ。← で直前の発火を取り消して戻る（発火順は小節順管理）。seek 時は `AppState` の小節も同時に書き換え、← の後は `_UNDO_HOLD_SEC` だけ自動発火を止める（古い小節のままだと、取り消したトリガーが「通過済み・未発火」に見えて即座に再発火する）
 
 ### 演奏終了（「■ 演奏終了」ボタン / E キー、Issue #44）
 

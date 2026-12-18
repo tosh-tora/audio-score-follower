@@ -117,3 +117,19 @@ def test_mark_manual_adjustment_records_monotonic_time():
     before = time.monotonic()
     state.mark_manual_adjustment()
     assert before <= state.get_all()["manual_adjust_at"] <= time.monotonic()
+
+
+def test_an_older_cooldown_does_not_cut_a_newer_one_short():
+    state = AppState()
+    state.activate_cooldown(0.1)
+    state.activate_cooldown(1.0)
+    time.sleep(0.25)
+    assert state.get_all()["cooldown_active"] is True
+
+
+def test_a_shorter_cooldown_does_not_shorten_the_running_one():
+    state = AppState()
+    state.activate_cooldown(1.0)
+    state.activate_cooldown(0.05)
+    time.sleep(0.15)
+    assert state.get_all()["cooldown_active"] is True
