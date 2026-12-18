@@ -614,7 +614,6 @@ class AudioScoreFollowerApp:
             self.state.set_awaiting_first_sound(False)
 
         self.cooldown.cleanup_old()
-        self.trigger_engine.reset_for_movement()
         self.result_handler.reset_for_movement()
 
         triggers = loaded.triggers
@@ -626,6 +625,7 @@ class AudioScoreFollowerApp:
             total_movements=self.config.total_movements(),
             total_measures=loaded.total_measures,
         )
+        self.trigger_engine.reset_for_movement()
         if triggers:
             self.state.set_next_trigger(min(t["measure"] for t in triggers))
         # Each movement shows its own layer; a video movement starts black.
@@ -703,7 +703,6 @@ class AudioScoreFollowerApp:
         self._performance_ended = False
 
         self.cooldown.cleanup_old()
-        self.trigger_engine.reset_for_movement()
         self.result_handler.reset_for_movement()
         self.state.set_movement(
             movement_id=movement.get("id"),
@@ -712,6 +711,7 @@ class AudioScoreFollowerApp:
             movement_number=self.config.current_movement_number(),
             total_movements=self.config.total_movements(),
         )
+        self.trigger_engine.reset_for_movement()
         self.state.set_waiting_for_start(True)
         self.state.set_awaiting_first_sound(False)
         if audio is not None:

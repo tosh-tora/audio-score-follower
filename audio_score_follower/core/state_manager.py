@@ -81,7 +81,10 @@ class AppState:
         # the opening" are the same thing operationally.
         self.next_trigger_measure: Optional[int] = None
         self.prev_trigger_measure: int = DEFAULT_PREV_TRIGGER_MEASURE
-        self.cooldown_active: bool = False
+        # time.monotonic() until which auto-firing is held. A deadline, not
+        # a flag cleared by a timer: with one timer per activation, an older
+        # timer ended a newer cooldown early and two slides went by at once.
+        self._cooldown_until: float = 0.0
 
         # OLTW lock-in / inertia state — mirrored from OnlineDTWFollower
         # by the result callback so the GUI tracking panel can render
@@ -170,7 +173,10 @@ class AppState:
                 'confidence': self.confidence,
                 'display_confidence': self.display_confidence,
                 'is_mismatched': self.is_mismatched,
-                'cooldown_active': self.cooldown_active,
+                'cooldown_active': time.monotonic() < self._cooldown_until,
+                # Same snapshot as 'measure': read apart, a movement switch in
+                # between pairs the old measure with the new triggers.
+                'triggers': self.current_triggers,
                 'next_trigger_measure': self.next_trigger_measure,
                 'prev_trigger_measure': self.prev_trigger_measure,
                 'mic_level_db': self.mic_level_db,
@@ -276,7 +282,7 @@ class AppState:
             self.confidence = 0.0
             self.display_confidence = 0.0
             self.is_mismatched = False
-            self.cooldown_active = False
+            self._cooldown_until = 0.0
             self.next_trigger_measure = None
             self.prev_trigger_measure = DEFAULT_PREV_TRIGGER_MEASURE
             self.performance_ended = False
@@ -424,23 +430,21 @@ class AppState:
 
     def activate_cooldown(self, duration_sec: float):
         """
-        Activate cooldown timer.
+        Hold auto-firing for ``duration_sec`` from now. Never shortens a
+        cooldown that is already running.
 
         Args:
             duration_sec: Cooldown duration in seconds
-
-        Spawns background timer thread to auto-clear.
         """
         with self._lock:
-            self.cooldown_active = True
-
-        # Timer to auto-clear after duration_sec.
-        threading.Timer(duration_sec, self.deactivate_cooldown).start()
+            self._cooldown_until = max(
+                self._cooldown_until, time.monotonic() + duration_sec
+            )
 
     def deactivate_cooldown(self):
         """Deactivate cooldown."""
         with self._lock:
-            self.cooldown_active = False
+            self._cooldown_until = 0.0
 
     def __repr__(self) -> str:
         state = self.get_all()
