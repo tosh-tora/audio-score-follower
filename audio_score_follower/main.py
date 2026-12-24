@@ -489,8 +489,19 @@ class AudioScoreFollowerApp:
             return False
         return self._load_movement(movement)
 
+    def _raise_console(self) -> None:
+        """Back above a fullscreen audience window on the same screen: the
+        operator needs 「▶ 演奏開始」 and the keys. Topmost only briefly, so
+        Alt+Tab can still bring the slides to the front."""
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.root.focus_force()
+        self.root.after(400, lambda: self.root.attributes("-topmost", False))
+
     def _push_audience_panel(self) -> None:
         """Recompute the audience panel and send it when it changed."""
+        if self.slide_controller.take_console_covered():
+            self._raise_console()
         try:
             view = build_panel_view(
                 self.state.get_all(), time.monotonic(), self._panel_view

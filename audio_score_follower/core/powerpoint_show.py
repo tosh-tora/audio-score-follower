@@ -159,6 +159,12 @@ class PowerPointShows:
             raise ValueError("表示できるスライドがありません")
         show.first, show.last = visible[0], visible[-1]
 
+        # Clicks fall through the cut-out page onto the show. A click meant
+        # to bring the slides forward must not turn the page. (Disabling the
+        # show window instead lets the click reach the app behind it.)
+        for i in visible:
+            slides.Item(i).SlideShowTransition.AdvanceOnClick = _MSO_FALSE
+
         settings = show.presentation.SlideShowSettings
         settings.ShowType = _PP_SHOW_SPEAKER
         # Pages turn only on our command, never on timings saved in the file.

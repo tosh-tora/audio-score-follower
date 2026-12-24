@@ -31,8 +31,9 @@ own deck (``audience_panel.resolve_decks``). Every deck is loaded at
 startup and kept in the page, so ``show_deck`` only swaps which one is
 visible: the gap between movements is too short to wait for a load. On startup the window moves to the
 external monitor and goes fullscreen there, leaving the laptop screen to
-the operator console. With no external monitor it stays a normal window
-(rehearsal on a bare laptop).
+the operator console. With no external monitor it goes fullscreen on the
+only screen, and ``take_console_covered`` tells the console to come back
+to the front.
 
 Video movements (config triggers with ``video``) use the same window:
 ``set_mode("video")`` covers the screen with a fullscreen video layer
@@ -161,6 +162,9 @@ class SlideController:
                 i for i, u in enumerate(self.slide_urls) if is_powerpoint_path(u))
         }
         self._ppt: Optional[PowerPointShows] = None
+        # Only one screen: the audience window covers the operator console.
+        self._shares_console_screen = False
+        self._console_covered = threading.Event()
         self._window: Optional[SeeThroughWindow] = None
         # Decks PowerPoint could not open, one human-readable line each.
         self.deck_problems: list[str] = []
@@ -219,6 +223,13 @@ class SlideController:
     def last_error(self) -> Optional[BaseException]:
         """Fatal error from the worker, if any."""
         return self._fatal_error
+
+    def take_console_covered(self) -> bool:
+        """True once each time the audience screen was opened on top of the
+        operator console (single screen); the console then raises itself."""
+        covered = self._console_covered.is_set()
+        self._console_covered.clear()
+        return covered
 
     def press(self, action: str) -> None:
         """Queue a key press. Returns immediately; press happens in worker thread."""
@@ -311,7 +322,7 @@ class SlideController:
         try:
             self._start_powerpoint()
             with sync_playwright() as p:
-                browser, context, page = self._open_screen(p, None)
+                context, page = self._open_screen(p)
                 self._probe_videos(page)
 
                 self._ready_event.set()
@@ -319,7 +330,7 @@ class SlideController:
 
                 next_reopen_try = 0.0
                 while not self._stop_event.is_set():
-                    if not _screen_alive(browser, page):
+                    if not _screen_alive(page):
                         # Queued commands wait until the screen is back and
                         # apply after the restore, in order.
                         now = time.monotonic()
@@ -327,7 +338,7 @@ class SlideController:
                             self._stop_event.wait(0.2)
                             continue
                         try:
-                            browser, context, page = self._reopen(p, browser, context)
+                            context, page = self._reopen(p, context)
                         except Exception as exc:  # noqa: BLE001
                             logger.error("スライド画面を開き直せませんでした: %s", exc, exc_info=True)
                             next_reopen_try = now + _REOPEN_RETRY_SEC
@@ -350,8 +361,7 @@ class SlideController:
                         logger.error("Slide command %s %s failed: %s", op, arg, exc, exc_info=True)
 
                 try:
-                    context.close()
-                    browser.close()
+                    context.close()  # quits this Chromium too
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Browser teardown raised: %s", exc)
 
@@ -390,6 +400,8 @@ class SlideController:
         try:
             if self._ppt.ensure_running():
                 self._notify_reopened()
+                if self._shares_console_screen:
+                    self._console_covered.set()
             if self._window is not None:
                 self._ppt.align(self._window)
         except Exception as exc:  # noqa: BLE001
@@ -417,29 +429,9 @@ class SlideController:
         except Exception as exc:  # noqa: BLE001
             logger.error("on_reopened callback raised: %s", exc, exc_info=True)
 
-    def _open_screen(self, p, browser):
-        """Open the audience window (launching Chromium if there is none)
-        and load every deck. Returns ``(browser, context, page)``."""
-        if browser is None or not browser.is_connected():
-            args = []
-            if self._ppt is not None:
-                # Required for the see-through window (SeeThroughWindow).
-                args.append("--disable-direct-composition")
-            browser = p.chromium.launch(
-                headless=self.headless,
-                args=args + [
-                    "--start-maximized",
-                    # Reduce automation banner / detection so Google Slides
-                    # behaves like a normal user session.
-                    "--disable-blink-features=AutomationControlled",
-                ],
-            )
-        context_kwargs = {"no_viewport": self.viewport is None}
-        if self.viewport is not None:
-            context_kwargs = {"viewport": self.viewport}
-        context = browser.new_context(**context_kwargs)
-        page = context.new_page()
-
+    def _open_screen(self, p):
+        """Launch Chromium with the audience window and load every deck.
+        Returns ``(context, page)``."""
         params = []
         if self.slide_urls:
             # The page keeps an empty frame for a PowerPoint deck.
@@ -458,8 +450,28 @@ class SlideController:
         host_url = HOST_HTML.as_uri()
         if params:
             host_url += "?" + urlencode(params)
-        page.goto(host_url, wait_until="domcontentloaded")
-        self._place_on_projector(context, page)
+
+        args = [
+            # An app window has no tabs or address bar, so no URL is ever
+            # shown to the audience. Playwright can only get one as the
+            # startup window of a persistent context (browser.new_context()
+            # always opens ordinary windows), hence one Chromium per window.
+            f"--app={host_url}",
+            "--start-maximized",
+            # Reduce automation banner / detection so Google Slides
+            # behaves like a normal user session.
+            "--disable-blink-features=AutomationControlled",
+        ]
+        if self._ppt is not None:
+            # Required for the see-through window (SeeThroughWindow).
+            args.append("--disable-direct-composition")
+        size = {"no_viewport": True} if self.viewport is None else {"viewport": self.viewport}
+        # "" = a temporary profile that Playwright deletes on close.
+        context = p.chromium.launch_persistent_context(
+            "", headless=self.headless, args=args, **size)
+        page = context.pages[0]
+        page.wait_for_function("() => window.asfSlidesLoaded !== undefined")
+        self._shares_console_screen = bool(self._place_on_projector(context, page))
         if self.slide_urls:
             self._wait_slides_loaded(page, startup=True)
         if self._ppt is not None:
@@ -467,21 +479,24 @@ class SlideController:
             page.evaluate("t => { document.title = t; }", title)
             page.wait_for_timeout(300)  # until the window title follows
             self._window = SeeThroughWindow(title)
+            page.evaluate("() => { document.title = 'audio-score-follower'; }")
             self._show_layer(page)
-        return browser, context, page
+        if self._shares_console_screen:
+            self._console_covered.set()
+        return context, page
 
-    def _reopen(self, p, browser, context):
+    def _reopen(self, p, context):
         """The audience window was closed: open it again and restore it."""
         logger.warning("スライド画面が閉じられました。開き直します")
         try:
             context.close()  # whatever is left of the old window
         except Exception:  # noqa: BLE001
             pass
-        browser, context, page = self._open_screen(p, browser)
+        context, page = self._open_screen(p)
         self._restore(page)
         logger.warning("スライド画面を開き直し、表示を復元しました")
         self._notify_reopened()
-        return browser, context, page
+        return context, page
 
     def _restore(self, page) -> None:
         """Put a freshly opened screen back to the recorded state."""
@@ -658,8 +673,10 @@ class SlideController:
         _focus_slides(page)
 
     @staticmethod
-    def _place_on_projector(context, page) -> None:
-        """Move the window to the external monitor and go fullscreen there.
+    def _place_on_projector(context, page) -> bool:
+        """Go fullscreen on the external monitor, or on the only screen.
+
+        Returns True when that is the operator console's screen too.
 
         Launch flags (--kiosk / --start-fullscreen) are ignored under
         Playwright, so this goes through CDP. getScreenDetails() reports
@@ -671,13 +688,11 @@ class SlideController:
             cdp = context.new_cdp_session(page)
             # Pre-grant so Chromium never shows the "manage windows on all
             # your displays" prompt — nobody is at this window to answer it,
-            # and getScreenDetails() waits on it. browserContextId is
-            # required: without it the grant targets the default context,
-            # not Playwright's, and the prompt still appears intermittently
-            # (Playwright's grant_permissions does not know this permission).
-            context_id = cdp.send("Target.getTargetInfo")["targetInfo"]["browserContextId"]
-            cdp.send("Browser.grantPermissions", {
-                "permissions": ["windowManagement"], "browserContextId": context_id})
+            # and getScreenDetails() waits on it. No browserContextId: a
+            # persistent context is Chromium's default one, and naming it
+            # is an error (Playwright's grant_permissions does not know
+            # this permission).
+            cdp.send("Browser.grantPermissions", {"permissions": ["windowManagement"]})
             # Last-resort guard: if the call still never settles, give up
             # after a few seconds and stay windowed instead of hanging.
             screens = page.evaluate(
@@ -690,11 +705,11 @@ class SlideController:
             )
             if screens is None:
                 logger.warning("モニター情報の取得がタイムアウトしました。全画面にしません")
-                return
+                return False
             target = pick_presentation_screen(screens)
-            if target is None:
-                logger.info("外部モニターが見つからないため全画面にしません (screens=%s)", screens)
-                return
+            shared = target is None
+            if shared:
+                target = screens[0]
             window_id = cdp.send("Browser.getWindowForTarget")["windowId"]
             # A maximized window cannot be moved; restore it first.
             for bounds in (
@@ -704,9 +719,12 @@ class SlideController:
                 {"windowState": "fullscreen"},
             ):
                 cdp.send("Browser.setWindowBounds", {"windowId": window_id, "bounds": bounds})
-            logger.info("Audience screen fullscreen on external monitor: %s", target)
+            logger.info("Audience screen fullscreen on %s: %s",
+                        "the only screen" if shared else "external monitor", target)
+            return shared
         except Exception as exc:  # noqa: BLE001
-            logger.warning("外部モニターへの全画面表示に失敗しました: %s", exc, exc_info=True)
+            logger.warning("聴衆画面の全画面表示に失敗しました: %s", exc, exc_info=True)
+            return False
 
     def __repr__(self) -> str:  # pragma: no cover — debugging aid
         alive = self._thread is not None and self._thread.is_alive()
@@ -718,15 +736,15 @@ def _video_uri(path: str) -> str:
     return Path(path).resolve().as_uri()
 
 
-def _screen_alive(browser, page) -> bool:
+def _screen_alive(page) -> bool:
     """Whether the audience window is still open.
 
-    is_closed() / is_connected() alone never turn False while the worker
+    is_closed() alone never turns True while the worker
     idles: the sync API only processes Playwright's events (page closed,
     browser gone) during a call, and an idle loop makes none. The no-op
     evaluate is that call, and it raises once the page is gone.
     """
-    if page.is_closed() or not browser.is_connected():
+    if page.is_closed():
         return False
     try:
         page.evaluate("1")
@@ -776,6 +794,9 @@ class NullSlideController:
 
     def pause_video(self) -> None:
         return None
+
+    def take_console_covered(self) -> bool:
+        return False
 
     video_problems: tuple = ()
     deck_problems: tuple = ()

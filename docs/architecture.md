@@ -43,7 +43,7 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 | トリガー発火ループ・手動 →/← オーバライド | `core/trigger_engine.py` |
 | OLTW 結果処理（小節マッピング・AppState 反映・viz push・表示確信度・ジャンプ検出） | `core/result_handler.py`（worker スレッドから毎フレーム呼ばれる） |
 | 楽章ロードの純構築部（失敗は `MovementLoadError`）。楽譜（`ScoreMapper`）は起動時に全楽章ぶん裏で先読みしてキャッシュし、N / P / R ではパースしない（`get_score_mapper` / `prewarm_scores`） | `core/movement_loader.py` |
-| 聴衆向け画面（`ui/audience/host.html`: 画面全体に Slides `/embed` の iframe（デッキごとに 1 枚、重ねて表示中の 1 枚以外は隠す）、右下に顔と追随状態の重ね表示）の Playwright 操作。外部モニターへの全画面配置、キュー経由の thread-safe キー送出・パネル更新・1 枚目リセット・デッキ切替（`show_deck`）、動画の楽章の表示切替（`set_mode`）・シーン再生・動画再生の楽章の冒頭静止 / 一時停止・起動時の動画プローブ、閉じられた画面の自動再オープンと表示の復元 | `core/slide_controller.py`（動画レイヤーの描画は `ui/audience/host.html`） |
+| 聴衆向け画面（`ui/audience/host.html`: 画面全体に Slides `/embed` の iframe（デッキごとに 1 枚、重ねて表示中の 1 枚以外は隠す）、右下に顔と追随状態の重ね表示）の Playwright 操作。タブ・アドレスバーの無いアプリウィンドウでの全画面配置（外部モニター優先。1 画面なら同じ画面に出し、`take_console_covered` を受けた `main._raise_console` が操作コンソールを手前に戻す）、キュー経由の thread-safe キー送出・パネル更新・1 枚目リセット・デッキ切替（`show_deck`）、動画の楽章の表示切替（`set_mode`）・シーン再生・動画再生の楽章の冒頭静止 / 一時停止・起動時の動画プローブ、閉じられた画面の自動再オープンと表示の復元 | `core/slide_controller.py`（動画レイヤーの描画は `ui/audience/host.html`） |
 | PowerPoint のデッキ（`.pptx`）: スライドショーの起動・送り・位置の記録と復旧、聴衆画面の真下への配置、聴衆画面の透明化 | `core/powerpoint_show.py` |
 | 聴衆向けパネルの表示内容（状態判定・確信度の 1 秒サンプリング・「人が調整！」。パネルはベルリオーズの顔と状態だけ）、モニター選択、`/embed` URL 変換、楽章 → デッキの解決（`resolve_decks`）（Tk / Playwright 非依存の純ロジック） | `ui/audience_panel.py` |
 | トリガーの小節単位クールダウン | `core/cooldown_timer.py` |

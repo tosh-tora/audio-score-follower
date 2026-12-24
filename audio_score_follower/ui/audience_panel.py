@@ -159,8 +159,8 @@ def pick_presentation_screen(screens: list[dict]) -> Optional[dict]:
     screen that is not built in. Preference: external and non-primary
     (desktop with two monitors), then external (laptop whose projector
     was made primary), then non-primary. None when only the operator's
-    screen exists — the caller then does NOT go fullscreen, or
-    rehearsing on a bare laptop would bury the console.
+    screen exists — the caller then shares that screen, and the console
+    has to be raised above the slides again.
     """
     if len(screens) < 2:
         return None
