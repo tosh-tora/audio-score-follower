@@ -4,7 +4,8 @@
   Berlioz and the tracking status overlaid in the bottom-right corner, in
   ONE Chromium window driven by core/slide_controller.py.
   Opened as host.html?src=<.../embed URL>[&src=...][&overlay=0] — one
-  src per deck (movements may each have their own deck); overlay=0 hides
+  src per deck (movements may each have their own deck), "pptx" for a
+  deck PowerPoint shows below this window; overlay=0 hides
   the corner overlay. The page only draws what
   Python hands to window.asfUpdate(view) — all decisions live in
   ui/audience_panel.py so they stay testable.
@@ -27,6 +28,11 @@
   .deck { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
     display: block; background: #000; visibility: hidden; }
   .deck.active { visibility: visible; }
+  /* PowerPoint deck: PowerPoint shows it in a window below this one, and
+     Python cuts this exact colour out of the page (powerpoint_show.py
+     KEY_COLOR). Nothing else on the page may cover the slide area. */
+  body.see-through { background: #010101; }
+  body.see-through .deck.active { visibility: hidden; }
   /* Berlioz and the status word, overlaid in the bottom-right corner.
      Sized in vh only, so it keeps its shape on any screen and its corner
      scales with the slide: everything it draws (incl. the symbols that
@@ -207,12 +213,13 @@
     // The viewer keeps its position in the URL fragment (#slide=...), so
     // re-assigning the same src could be a same-document fragment hop;
     // a fresh query value forces a real reload back to slide 1.
-    frames[i].src = srcs[i] ? `${srcs[i]}&_r=${Date.now()}` : "about:blank";
+    frames[i].src = srcs[i] && srcs[i] !== "pptx" ? `${srcs[i]}&_r=${Date.now()}` : "about:blank";
   });
   // asfSlidesLoaded is what Python awaits before focusing the deck: all
   // decks at startup, only the reloaded one after a reset.
   window.asfSlidesLoaded = Promise.all(frames.map((_, i) => reload(i)));
   window.asfResetSlides = () => { window.asfSlidesLoaded = reload(active); };
+  window.asfSeeThrough = (on) => document.body.classList.toggle("see-through", on);
   window.asfShowDeck = (i) => {
     active = i;
     frames.forEach((f, j) => f.classList.toggle("active", j === i));

@@ -28,6 +28,8 @@ dependencies = [
     "winrt-Windows.Media.Capture>=3.0; sys_platform == 'win32'",
     "winrt-Windows.Media.Devices>=3.0; sys_platform == 'win32'",
     "winrt-Windows.Media.Effects>=3.0; sys_platform == 'win32'",
+    # COM client that drives PowerPoint slide shows (.pptx decks).
+    "comtypes>=1.4; sys_platform == 'win32'",
     # NOTE: synctoolbox is NOT listed here because synctoolbox 1.4.1 pins
     # numpy<2 / pandas<2 / music21<6 which conflict with our modern stack.
     # Install separately: pip install --no-deps synctoolbox libfmp ipython

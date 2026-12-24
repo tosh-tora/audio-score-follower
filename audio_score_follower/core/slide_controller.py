@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-slide_controller.py - Audience screen (Google Slides + tracking panel) via Playwright
+slide_controller.py - Audience screen (slides + tracking panel) via Playwright
 
 Owns a Chromium window showing the audience screen (Issue #8): the local
 page ``ui/audience/host.html`` with the deck in an ``/embed`` iframe on the
@@ -19,6 +19,11 @@ Typical lifecycle::
     sc.show_deck(1)             # next movement's deck
     sc.reset_to_first()         # back to slide 1 of the shown deck
     sc.stop()
+
+A deck may also be a PowerPoint file (``.pptx`` path). PowerPoint then
+shows it itself and this window becomes a see-through layer on top that
+only carries the panel; see ``core/powerpoint_show.py``. Such a deck
+needs no key replay when the window is reopened: its show keeps running.
 
 Any URL of a deck works; it is rewritten to ``/embed`` because
 ``/present`` refuses to be framed. A config may give each movement its
@@ -67,10 +72,13 @@ import logging
 import queue
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 from urllib.parse import urlencode
 
+from audio_score_follower.config.loader import is_powerpoint_path
+from audio_score_follower.core.powerpoint_show import PowerPointShows, SeeThroughWindow
 from audio_score_follower.ui.audience_panel import (
     HOST_HTML,
     pick_presentation_screen,
@@ -124,7 +132,7 @@ class SlideController:
     ) -> None:
         """
         Args:
-            slide_urls: Google Slides URLs of every deck, in the order
+            slide_urls: Google Slides URLs or .pptx paths of every deck, in the order
                 ``show_deck`` indexes them (the first is shown at
                 startup). Empty when the config only has video movements.
             videos: Every scene video the config references. They are
@@ -147,6 +155,15 @@ class SlideController:
         self.status_overlay = status_overlay
         # Startup probe failures, one human-readable line per bad file.
         self.video_problems: list[str] = []
+        # PowerPoint decks: index in slide_urls → index in self._ppt.
+        self._ppt_index = {
+            deck: n for n, deck in enumerate(
+                i for i, u in enumerate(self.slide_urls) if is_powerpoint_path(u))
+        }
+        self._ppt: Optional[PowerPointShows] = None
+        self._window: Optional[SeeThroughWindow] = None
+        # Decks PowerPoint could not open, one human-readable line each.
+        self.deck_problems: list[str] = []
         # Startup probe durations (seconds) of the videos that decode.
         self.video_durations: dict[str, float] = {}
         # Which layer the audience sees; only touched by the worker thread
@@ -292,6 +309,7 @@ class SlideController:
             return
 
         try:
+            self._start_powerpoint()
             with sync_playwright() as p:
                 browser, context, page = self._open_screen(p, None)
                 self._probe_videos(page)
@@ -315,6 +333,7 @@ class SlideController:
                             next_reopen_try = now + _REOPEN_RETRY_SEC
                         continue
 
+                    self._tend_powerpoint()
                     try:
                         cmd = self._command_queue.get(timeout=0.2)
                     except queue.Empty:
@@ -340,16 +359,70 @@ class SlideController:
             self._fatal_error = exc
             logger.error("SlideController fatal: %s", exc, exc_info=True)
         finally:
+            if self._ppt is not None:
+                self._ppt.close()
             self._ready_event.set()  # unblock waiters even on failure
             logger.info("SlideController worker exiting")
+
+    def _start_powerpoint(self) -> None:
+        # Before the browser, so the audience window opens above the shows.
+        if not self._ppt_index:
+            return
+        try:
+            shows = PowerPointShows([self.slide_urls[i] for i in self._ppt_index])
+            shows.start()
+        except Exception as exc:  # noqa: BLE001 — the other decks must still run
+            logger.error("PowerPoint を操作できません: %s", exc, exc_info=True)
+            self.deck_problems.append(f"PowerPoint を操作できません: {exc}")
+            return
+        self._ppt = shows
+        self.deck_problems.extend(shows.problems)
+
+    def _tend_powerpoint(self) -> None:
+        """Keep the PowerPoint shows open and in place (every loop turn)."""
+        if self._ppt is None:
+            return
+        try:
+            if self._ppt.ensure_running():
+                self._notify_reopened()
+            if self._window is not None:
+                self._ppt.align(self._window)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("PowerPoint の表示を維持できませんでした: %s", exc, exc_info=True)
+
+    def _show_layer(self, page) -> None:
+        """Match the window to the shown deck: a see-through page above a
+        PowerPoint show, an opaque one otherwise (Google deck, video)."""
+        if self._ppt is None or self._window is None:
+            return
+        n = self._ppt_index.get(self._deck)
+        see_through = (self._mode == "slides" and n is not None
+                       and self._ppt.is_available(n))
+        if n is not None:
+            self._ppt.bring_to_front(n)
+            self._ppt.align(self._window)
+        page.evaluate("on => window.asfSeeThrough(on)", see_through)
+        self._window.set_see_through(see_through)
+
+    def _notify_reopened(self) -> None:
+        if self.on_reopened is None:
+            return
+        try:
+            self.on_reopened()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("on_reopened callback raised: %s", exc, exc_info=True)
 
     def _open_screen(self, p, browser):
         """Open the audience window (launching Chromium if there is none)
         and load every deck. Returns ``(browser, context, page)``."""
         if browser is None or not browser.is_connected():
+            args = []
+            if self._ppt is not None:
+                # Required for the see-through window (SeeThroughWindow).
+                args.append("--disable-direct-composition")
             browser = p.chromium.launch(
                 headless=self.headless,
-                args=[
+                args=args + [
                     "--start-maximized",
                     # Reduce automation banner / detection so Google Slides
                     # behaves like a normal user session.
@@ -364,9 +437,11 @@ class SlideController:
 
         params = []
         if self.slide_urls:
-            embed_urls = [to_embed_url(u) for u in self.slide_urls]
+            # The page keeps an empty frame for a PowerPoint deck.
+            embed_urls = ["pptx" if i in self._ppt_index else to_embed_url(u)
+                          for i, u in enumerate(self.slide_urls)]
             params = [("src", u) for u in embed_urls]
-            for i, u in enumerate(embed_urls):
+            for i, u in enumerate(self.slide_urls):
                 logger.info("Opening audience screen with deck %d: %s", i + 1, u)
         else:
             logger.info("Opening audience screen without slides (video only)")
@@ -382,6 +457,12 @@ class SlideController:
         self._place_on_projector(context, page)
         if self.slide_urls:
             self._wait_slides_loaded(page, startup=True)
+        if self._ppt is not None:
+            title = f"audio-score-follower {uuid.uuid4().hex[:8]}"
+            page.evaluate("t => { document.title = t; }", title)
+            page.wait_for_timeout(300)  # until the window title follows
+            self._window = SeeThroughWindow(title)
+            self._show_layer(page)
         return browser, context, page
 
     def _reopen(self, p, browser, context):
@@ -394,17 +475,13 @@ class SlideController:
         browser, context, page = self._open_screen(p, browser)
         self._restore(page)
         logger.warning("スライド画面を開き直し、表示を復元しました")
-        if self.on_reopened is not None:
-            try:
-                self.on_reopened()
-            except Exception as exc:  # noqa: BLE001
-                logger.error("on_reopened callback raised: %s", exc, exc_info=True)
+        self._notify_reopened()
         return browser, context, page
 
     def _restore(self, page) -> None:
         """Put a freshly opened screen back to the recorded state."""
         for deck, keys in self._presses.items():
-            if not keys:
+            if not keys or deck in self._ppt_index:
                 continue
             page.evaluate("i => window.asfShowDeck(i)", deck)
             _focus_slides(page)
@@ -418,6 +495,7 @@ class SlideController:
             self._restore_video(page)
         else:
             _focus_slides(page)
+        self._show_layer(page)
         if self._last_view is not None:
             page.evaluate("v => window.asfUpdate(v)", self._last_view)
 
@@ -443,7 +521,10 @@ class SlideController:
         """Apply one queued command. The state it leads to is recorded
         first, so a window that dies mid-command still reopens showing
         what was meant."""
-        if op == "press":
+        if op == "press" and self._deck in self._ppt_index:
+            if self._ppt is not None:
+                self._ppt.press(self._ppt_index[self._deck], arg)
+        elif op == "press":
             self._presses.setdefault(self._deck, []).append(arg)
             # Re-focus every time: key events only reach the
             # deck while its iframe holds focus.
@@ -461,6 +542,10 @@ class SlideController:
                 self._shown = ("black",)
                 page.evaluate("() => window.asfBlack()")
                 logger.info("Video reset to black")
+            elif self._deck in self._ppt_index:
+                if self._ppt is not None:
+                    self._ppt.reset(self._ppt_index[self._deck])
+                logger.info("PowerPoint reset to the first slide")
             else:
                 self._presses[self._deck] = []
                 page.evaluate("() => window.asfResetSlides()")
@@ -471,6 +556,7 @@ class SlideController:
             page.evaluate("i => window.asfShowDeck(i)", arg)
             if self._mode == "slides":
                 _focus_slides(page)
+            self._show_layer(page)
             logger.info("Showing deck %d", arg + 1)
         elif op == "mode":
             self._mode = arg
@@ -480,6 +566,7 @@ class SlideController:
                 page.evaluate("() => window.asfBlack()")
             else:
                 _focus_slides(page)
+            self._show_layer(page)
             logger.info("Audience screen mode: %s", arg)
         elif op == "play":
             path, next_path = arg
@@ -686,6 +773,7 @@ class NullSlideController:
         return None
 
     video_problems: tuple = ()
+    deck_problems: tuple = ()
     video_durations: dict = {}
 
     def press(self, action: str) -> None:

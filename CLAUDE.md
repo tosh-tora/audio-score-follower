@@ -1,9 +1,9 @@
 # Claude 開発ガイダンス (audio-score-follower)
 
-本番のオーケストラ演奏をマイクでリアルタイム追跡し、指定小節に到達したら Google Slides を自動でページ送りして聴衆向けの解説を表示するシステム。追跡アルゴリズム（OLTW）は手段であり、最終出力はスライド操作。
+本番のオーケストラ演奏をマイクでリアルタイム追跡し、指定小節に到達したら Google Slides / PowerPoint を自動でページ送りして聴衆向けの解説を表示するシステム。追跡アルゴリズム（OLTW）は手段であり、最終出力はスライド操作。
 
 ```
-マイク → OLTW 追随 → 小節番号 → トリガー判定 → Playwright → Google Slides
+マイク → OLTW 追随 → 小節番号 → トリガー判定 → Playwright → Google Slides（.pptx は COM → PowerPoint）
 ```
 
 ## コマンド

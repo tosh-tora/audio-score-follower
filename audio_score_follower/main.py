@@ -361,11 +361,16 @@ class AudioScoreFollowerApp:
             warning = "スライドの読み込みが30秒以内に完了しませんでした。URL を確認してください。"
             logger.error(warning)
             self.state.set_slide_controller_warning(warning)
-        elif self.slide_controller.video_problems:
-            warning = "再生できない動画があります: " + " / ".join(
-                self.slide_controller.video_problems
-            )
-            self.state.set_slide_controller_warning(warning)
+        else:
+            warnings = []
+            if self.slide_controller.deck_problems:
+                warnings.append("開けない PowerPoint があります: " + " / ".join(
+                    self.slide_controller.deck_problems))
+            if self.slide_controller.video_problems:
+                warnings.append("再生できない動画があります: " + " / ".join(
+                    self.slide_controller.video_problems))
+            if warnings:
+                self.state.set_slide_controller_warning("\n".join(warnings))
 
         self._bind_keys()
 
@@ -1096,7 +1101,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--slide-url", required=False, default=None,
-        help="Google Slides のデッキ URL（/present・/edit・公開 URL のいずれでも可。/embed に自動変換）。"
+        help="Google Slides のデッキ URL、または PowerPoint ファイル (.pptx) のパス（URL は/present・/edit・公開 URL のいずれでも可。/embed に自動変換）。"
              "省略するとドライランモード（スライド操作・聴衆向け画面なし）。",
     )
     parser.add_argument(

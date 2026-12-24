@@ -22,6 +22,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
+from audio_score_follower.config.loader import is_powerpoint_path
 from audio_score_follower.launch_options import (
     DEFAULT_SILENCE_MARGIN_DB,
     DEFAULT_SILENCE_THRESHOLD_DB,
@@ -99,13 +100,13 @@ _HELP = {
         "耳で追随のずれを確かめたいときに。（CLI: --play-audio）"
     ),
     "movements": (
-        "configの楽章ごとに、ページ送りするGoogleスライドのURLと、"
+        "configの楽章ごとに、ページ送りするスライド（GoogleスライドのURL、またはPowerPointの.pptxファイル）と、"
         "音源ファイル入力のときに流す録音を指定します。［開始］でconfigの各楽章に保存されます。\n"
         "全デッキを起動時に読み込んでおくので、N で次の楽章へ移るとスライドも即座に切り替わります。"
-        "同じURLの楽章どうしは1つのデッキを続けて使います。\n"
-        "スライドURLが空欄の楽章はドライラン（スライドを操作しない）。"
+        "同じスライドの楽章どうしは1つのデッキを続けて使います。\n"
+        "スライド欄が空欄の楽章はドライラン（スライドを操作しない）。"
         "動画の楽章はスライドを使いません。\n"
-        "動画再生の楽章（追随しない）はスライドURL欄に動画ファイルを指定します。"
+        "動画再生の楽章（追随しない）はスライド欄に動画ファイルを指定します。"
         "音源欄の録音は、音源ファイル入力で「同時に再生する」のとき動画と一緒に流れます"
         "（空欄なら無音）。（CLI: --slide-url / --input-wav は全楽章共通）"
     ),
@@ -845,7 +846,7 @@ class _LauncherWindow:
 
     # ------------------------------------------------------- movement table
     def _show_movement_rows(self, rows: list[MovementRow]) -> None:
-        """(Re)build the per-movement table: 楽章 | スライド URL | 音源ファイル."""
+        """(Re)build the per-movement table: 楽章 | スライド | 音源ファイル."""
         for child in self.frm_movements.winfo_children():
             child.destroy()
         self._movement_rows = list(rows)
@@ -882,7 +883,7 @@ class _LauncherWindow:
         ttk.Style(self.root).configure("Row.TButton", font=self._font_small, padding=(4, -2))
         small = {"font": self._font_small}
 
-        for col, text in enumerate(("楽章", "スライド URL（空欄 = ドライラン）", "音源ファイル")):
+        for col, text in enumerate(("楽章", "スライド: URL か .pptx（空欄 = ドライラン）", "音源ファイル")):
             ttk.Label(grid, text=text, foreground=_HINT_FG, font=self._font_small).grid(
                 row=0, column=col, sticky="w", padx=(0, 6))
         for i, row in enumerate(rows, start=1):
@@ -893,23 +894,24 @@ class _LauncherWindow:
             attach_help(row.label, label)
             url_var = tk.StringVar(value=(row.video if row.is_playback else row.slide_url) or "")
             wav_var = tk.StringVar(value=row.input_wav or "")
-            if row.is_playback:
-                # The video takes the deck's column, with its own 参照… in
-                # the same cell (no extra column: the 1280x800 budget).
+            if row.is_playback or not row.is_video:
+                # A PowerPoint file, or the video that takes the deck's
+                # column, is picked with a 参照… in the same cell (no extra
+                # column: the 1280x800 budget).
+                browse = self._on_browse_video if row.is_playback else self._on_browse_deck
                 cell = ttk.Frame(grid)
                 cell.grid(row=i, column=1, sticky="we", padx=(0, 6))
                 entry_url = ttk.Entry(cell, textvariable=url_var, width=28, **small)
                 entry_url.pack(side="left", fill="x", expand=True)
                 ttk.Button(
                     cell, text="参照…", style="Row.TButton",
-                    command=lambda v=url_var: self._on_browse_video(v),
+                    command=lambda v=url_var, b=browse: b(v),
                 ).pack(side="left", fill="y", padx=(6, 0))
             else:
                 entry_url = ttk.Entry(grid, textvariable=url_var, width=34, **small)
                 entry_url.grid(row=i, column=1, sticky="we", padx=(0, 6))
-                if row.is_video:
-                    url_var.set("（動画の楽章）")
-                    entry_url.configure(state="disabled")
+                url_var.set("（動画の楽章）")
+                entry_url.configure(state="disabled")
             entry_wav = ttk.Entry(grid, textvariable=wav_var, width=34, **small)
             entry_wav.grid(row=i, column=2, sticky="we")
             button = ttk.Button(
@@ -943,6 +945,18 @@ class _LauncherWindow:
             )
             for row, (url_var, wav_var) in zip(self._movement_rows, self._movement_vars)
         ]
+
+    def _on_browse_deck(self, var: tk.StringVar) -> None:
+        # Open next to the file already chosen; the field may hold a URL.
+        current = var.get().strip()
+        initial = Path(current).parent if is_powerpoint_path(current) else Path("data")
+        chosen = filedialog.askopenfilename(
+            parent=self.root, title="PowerPoint ファイルを選択",
+            initialdir=str(initial if initial.exists() else Path(".")),
+            filetypes=[("PowerPoint", "*.pptx *.ppsx")],
+        )
+        if chosen:
+            var.set(chosen)
 
     def _on_browse_video(self, var: tk.StringVar) -> None:
         initial = str(Path("data") / "movie")

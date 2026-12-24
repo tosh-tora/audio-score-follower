@@ -11,6 +11,7 @@
 ```
 マイク → OLTW 追随 → 小節番号 → トリガー判定 (core/trigger_engine.py)
       → SlideController (Playwright/Chromium) → Google Slides にキー送出
+                                              ├ .pptx のデッキ: PowerPoint を COM で操作 (core/powerpoint_show.py)
                                               └ 動画の楽章: 同じ画面の動画レイヤーでシーン動画を再生
 AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の右下の重ね表示
 ```
@@ -43,6 +44,7 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 | OLTW 結果処理（小節マッピング・AppState 反映・viz push・表示確信度・ジャンプ検出） | `core/result_handler.py`（worker スレッドから毎フレーム呼ばれる） |
 | 楽章ロードの純構築部（失敗は `MovementLoadError`）。楽譜（`ScoreMapper`）は起動時に全楽章ぶん裏で先読みしてキャッシュし、N / P / R ではパースしない（`get_score_mapper` / `prewarm_scores`） | `core/movement_loader.py` |
 | 聴衆向け画面（`ui/audience/host.html`: 画面全体に Slides `/embed` の iframe（デッキごとに 1 枚、重ねて表示中の 1 枚以外は隠す）、右下に顔と追随状態の重ね表示）の Playwright 操作。外部モニターへの全画面配置、キュー経由の thread-safe キー送出・パネル更新・1 枚目リセット・デッキ切替（`show_deck`）、動画の楽章の表示切替（`set_mode`）・シーン再生・動画再生の楽章の冒頭静止 / 一時停止・起動時の動画プローブ、閉じられた画面の自動再オープンと表示の復元 | `core/slide_controller.py`（動画レイヤーの描画は `ui/audience/host.html`） |
+| PowerPoint のデッキ（`.pptx`）: スライドショーの起動・送り・位置の記録と復旧、聴衆画面の真下への配置、聴衆画面の透明化 | `core/powerpoint_show.py` |
 | 聴衆向けパネルの表示内容（状態判定・確信度の 1 秒サンプリング・「人が調整！」。パネルはベルリオーズの顔と状態だけ）、モニター選択、`/embed` URL 変換、楽章 → デッキの解決（`resolve_decks`）（Tk / Playwright 非依存の純ロジック） | `ui/audience_panel.py` |
 | トリガーの小節単位クールダウン | `core/cooldown_timer.py` |
 | FluidSynth / SoundFont 検出の一本化 | `core/synth_locator.py`（**検出順を変えるときはここだけ触る**） |
@@ -82,6 +84,7 @@ AppState → ui/audience_panel.py → SlideController → 聴衆向け画面の�
 - `_TRIGGER_CONFIDENCE_FLOOR` (0.30) が `lock_in_confidence` (0.45) より**意図的に低い**理由: 旧 InertiaEngine が担っていた「整列が安定するまで発火しない」ガードの代替で、起動直後の measure-1 誤発火だけ防げばよいため
 - `--slide-url` も `movements[].slide_url` も無いとき（かつ動画の楽章も無いとき）は `NullSlideController`（no-op）で**ドライラン**起動
 - **楽章ごとのデッキ**（`movements[].slide_url`、無ければ `--slide-url`）: `resolve_decks` が重複なしのデッキ一覧と楽章ごとの番号を決め、全デッキを起動時に並行で読み込んでおく。楽章ロード時に `main._load_movement` が `show_deck` → `set_mode` の順で呼ぶ（楽章間が短いので、切替は表示の入れ替えだけで再読み込みしない）。R の `reset_to_first` は表示中のデッキだけを再読み込みする
+- **PowerPoint のデッキ**（`slide_url` が `.pptx` / `.ppsx`）: `SlideController` のワーカースレッドが `PowerPointShows` を持ち、キー送出の代わりに COM で送る（フォーカス不要）。スライドは PowerPoint 自身のウィンドウに出し、`host.html` の背景をキー色にして Win32 のカラーキーで抜いた Chromium をその上に重ねる。構成に `.pptx` があるときだけ Chromium の DirectComposition を切る（有効なままだとカラーキーが効かない）。Google のデッキ・動画の表示中は透明化を切る（キー色と同じ画素が穴になるため）。PowerPoint は最前面固定を受け付けないので、ワーカーのループごとに `align` が「聴衆画面の真下・同じ大きさ」へ戻す。複数のスライドショーを動かすと、アクティブなものしかアニメーションを描画しないので、表示・操作の前に `_activate` する
 - **動画の楽章**（トリガーに `video`。1 楽章は全トリガー video か全部無しかのどちらか）: `execute_action` はキーを送らず `_show_scene` に回す。"right" は **発火したトリガー自身の動画**を再生する（「次のファイル」ではないので、小節ジャンプで途中のトリガーが飛んでも後続がずれない）。"left"（手動 ←）は取り消したトリガーの 1 つ前の動画の最終フレームで静止（再生し直すとシーン内のコメントが二重に出る）。楽章ロード時に `main._load_movement` が `set_mode` で画面を切り替える。デッキの iframe は隠すだけなので、動画の楽章を挟んでもページ位置は保たれる
 - **動画再生の楽章**（楽章に `video`。`config.loader.is_playback_movement`）: `main._load_playback_movement` が楽譜・OLTW・worker を作らず `set_mode("video")` → `hold_video_start` で冒頭フレームを出す。トリガーは空なので `TriggerEngine` は何もしない。「▶ 演奏開始」(`manual_start`) が `play_video`、「■ 演奏終了」が `pause_video`。音源ファイル入力＋同時再生なら楽章の `input_wav` を `AudioPlayer` で一緒に鳴らし、`_stop_worker` で止める。R / P は `reset_to_first` を呼ばない（video モードの reset は黒にするため、ロードで戻した冒頭フレームが消える）。→/← は無効
 - 手動オーバライド: →/Space で次の未発火トリガーへ進めて発火済みにマーク + OLTW seek。ただしカウントが信用できる（確信度が床以上・mismatch なし）うえでそのトリガーを通過済みなら、スライドを追いつかせるだけで seek しない（正しいカウントが巻き戻るため）。ずれ疑い中は通過済みでも seek する（→ が位置の補正手段なので）。動画の楽章の → は自動発火と同じく通過済みの最新シーンを選ぶ。← で直前の発火を取り消して戻る（発火順は小節順管理）。seek 時は `AppState` の小節も同時に書き換え、← の後は `_UNDO_HOLD_SEC` だけ自動発火を止める（古い小節のままだと、取り消したトリガーが「通過済み・未発火」に見えて即座に再発火する）

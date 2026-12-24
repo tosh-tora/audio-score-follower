@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from audio_score_follower.config.loader import ConfigError, ConfigLoader
+from audio_score_follower.config.loader import ConfigError, ConfigLoader, is_powerpoint_path
 
 
 def _write_config(tmp_path, triggers):
@@ -199,3 +199,21 @@ def test_playback_movement_may_have_a_recording(tmp_path):
     # 音源ファイル入力で動画と一緒に流す録音。存在確認は起動時の validate が行う
     loader = ConfigLoader(str(_write_playback(tmp_path, input_wav="rec/3.mp3")))
     assert loader.movements[0]["input_wav"] == str((tmp_path / "rec" / "3.mp3").resolve())
+
+
+def test_powerpoint_slide_url_is_resolved_against_the_config(tmp_path):
+    config_path = _write_config(tmp_path, [{"measure": 1}])
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["movements"][0]["slide_url"] = "slides/m1.pptx"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    loader = ConfigLoader(str(config_path))
+    assert loader.movements[0]["slide_url"] == str((tmp_path / "slides" / "m1.pptx").resolve())
+
+
+@pytest.mark.parametrize("deck, expected", [
+    ("C:/a/b.pptx", True), ("b.PPTX", True), ("b.ppsx ", True),
+    ("https://example.com/b.pptx", False), ("docs.google.com/presentation/d/A", False),
+    ("", False), (None, False),
+])
+def test_is_powerpoint_path(deck, expected):
+    assert is_powerpoint_path(deck) is expected

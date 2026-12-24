@@ -280,3 +280,16 @@ def test_resolve_decks_skips_playback_movements():
     decks, index = resolve_decks([{"video": "m3.mp4"}, _mv()], DECK.format("A"))
     assert decks == [to_embed_url(DECK.format("A"))]
     assert index == [None, 0]
+
+
+def test_resolve_decks_mixes_powerpoint_and_google(tmp_path):
+    pptx = tmp_path / "m1.pptx"
+    pptx.write_bytes(b"")
+    decks, index = resolve_decks([_mv(str(pptx)), _mv(), _mv(str(pptx))], DECK.format("A"))
+    assert decks == [str(pptx.resolve()), to_embed_url(DECK.format("A"))]
+    assert index == [0, 1, 0]
+
+
+def test_resolve_decks_names_the_missing_powerpoint(tmp_path):
+    with pytest.raises(ValueError, match=r"movements\[0\]\.slide_url.*gone\.pptx"):
+        resolve_decks([_mv(str(tmp_path / "gone.pptx"))], None)

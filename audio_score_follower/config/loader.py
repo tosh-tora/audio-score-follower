@@ -16,6 +16,7 @@ from typing import Optional, List, Dict
 logger = logging.getLogger(__name__)
 
 _VALID_ACTIONS = {"right", "left"}
+_POWERPOINT_SUFFIXES = (".pptx", ".ppsx")
 
 
 class ConfigError(ValueError):
@@ -40,6 +41,11 @@ def is_video_movement(movement: Dict) -> bool:
     return is_playback_movement(movement) or any(
         "video" in t for t in movement.get("triggers", [])
     )
+
+
+def is_powerpoint_path(deck: Optional[str]) -> bool:
+    """Whether a deck setting names a PowerPoint file, not a URL."""
+    return bool(deck) and "://" not in deck and deck.strip().lower().endswith(_POWERPOINT_SUFFIXES)
 
 
 class ConfigLoader:
@@ -96,7 +102,8 @@ class ConfigLoader:
     (silent) video in file-input mode with play-audio on.
 
     ``slide_url`` (optional, slides movements only) gives the movement its
-    own deck; without it the movement uses the ``--slide-url`` deck. Every
+    own deck — a Google Slides URL or a .pptx file (path relative to this
+    file, resolved here); without it the movement uses the ``--slide-url`` deck. Every
     deck is preloaded at startup, so moving to the next movement (N) swaps
     decks instantly — the gap between movements is short.
 
@@ -209,12 +216,16 @@ class ConfigLoader:
 
             if "slide_url" in movement:
                 if not isinstance(movement["slide_url"], str) or not movement["slide_url"].strip():
-                    raise ConfigError(f"{mv}.slide_url: Google スライドの URL（文字列）が必要です")
+                    raise ConfigError(
+                        f"{mv}.slide_url: Google スライドの URL か .pptx のパス（文字列）が必要です"
+                    )
                 if with_video:
                     raise ConfigError(
                         f"{mv}.slide_url: 動画の楽章には指定できません"
                         f"（動画の楽章はスライドを表示しない）"
                     )
+                if is_powerpoint_path(movement["slide_url"]):
+                    movement["slide_url"] = self.resolve_path(movement["slide_url"].strip())
 
             for t_idx, trig in enumerate(triggers):
                 tp = f"{mv}.triggers[{t_idx}]"

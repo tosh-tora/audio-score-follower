@@ -699,3 +699,10 @@ class TestPlaybackMovementRow:
         assert validate(opts(self._config(tmp_path))) == []
         errors = validate(opts(self._config(tmp_path, input_wav="none.mp3")))
         assert len(errors) == 1 and "見つかりません" in errors[0]
+
+
+def test_missing_powerpoint_deck_is_refused(tmp_path):
+    (tmp_path / "ok.pptx").write_bytes(b"")
+    path = _multi_config(tmp_path, slide_url=["ok.pptx", "gone.pptx", None])
+    errors = validate(_mic_opts(path))
+    assert len(errors) == 1 and "gone.pptx" in errors[0] and "幻想4" in errors[0]
