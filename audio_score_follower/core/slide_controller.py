@@ -371,6 +371,11 @@ class SlideController:
         try:
             shows = PowerPointShows([self.slide_urls[i] for i in self._ppt_index])
             shows.start()
+        except ImportError as exc:
+            logger.error("comtypes is not installed: %s", exc)
+            self.deck_problems.append(
+                "comtypes が未インストールです。`pip install comtypes` を実行してください")
+            return
         except Exception as exc:  # noqa: BLE001 — the other decks must still run
             logger.error("PowerPoint を操作できません: %s", exc, exc_info=True)
             self.deck_problems.append(f"PowerPoint を操作できません: {exc}")

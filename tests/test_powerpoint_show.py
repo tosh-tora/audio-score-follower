@@ -318,6 +318,15 @@ def test_reopened_show_is_announced(mixed):
     _wait_until(lambda: reopened)
 
 
+def test_missing_comtypes_tells_the_operator_what_to_install(monkeypatch):
+    class _NoComtypes(_FakeShows):
+        def start(self): raise ModuleNotFoundError("No module named 'comtypes'")
+    monkeypatch.setattr(sc_mod, "PowerPointShows", _NoComtypes)
+    sc = sc_mod.SlideController(["C:/d/b.pptx"])
+    sc._start_powerpoint()
+    assert "pip install comtypes" in sc.deck_problems[0]
+
+
 def test_powerpoint_missing_leaves_google_decks_working(fake_pw, monkeypatch):  # noqa: F811
     class _NoPowerPoint(_FakeShows):
         def start(self): raise OSError("クラスが登録されていません")
