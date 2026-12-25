@@ -23,6 +23,8 @@ from typing import Optional, Union
 
 import numpy as np
 
+from audio_score_follower.config.loader import is_powerpoint_path
+
 logger = logging.getLogger(__name__)
 
 INPUT_SOURCE_MIC = "mic"
@@ -183,6 +185,7 @@ def validate(
         )
     if opts.config_path is not None and Path(opts.config_path).exists():
         errors.extend(_missing_movement_videos(Path(opts.config_path), movement_rows))
+        errors.extend(_missing_movement_decks(Path(opts.config_path), movement_rows))
     if opts.input_source == INPUT_SOURCE_WAV:
         if opts.input_wav is not None:
             if not opts.input_wav.exists():
@@ -226,6 +229,18 @@ def _missing_movement_videos(
         elif not _resolve_against(config_path, row.video).is_file():
             errors.append(f"楽章 {row.label}: 動画ファイルが見つかりません: {row.video}")
     return errors
+
+
+def _missing_movement_decks(
+    config_path: Path, rows: Optional[list["MovementRow"]]
+) -> list[str]:
+    """A PowerPoint deck must exist; URLs are checked when the app starts."""
+    return [
+        f"楽章 {row.label}: PowerPoint ファイルが見つかりません: {row.slide_url}"
+        for row in _rows_or_file(config_path, rows)
+        if is_powerpoint_path(row.slide_url)
+        and not _resolve_against(config_path, row.slide_url).is_file()
+    ]
 
 
 def _missing_movement_wavs(

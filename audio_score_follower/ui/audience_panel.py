@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from audio_score_follower.config.loader import is_video_movement
+from audio_score_follower.config.loader import is_powerpoint_path, is_video_movement
 from audio_score_follower.ui.common import confidence_level
 
 HOST_HTML = Path(__file__).parent / "audience" / "host.html"
@@ -159,8 +159,8 @@ def pick_presentation_screen(screens: list[dict]) -> Optional[dict]:
     screen that is not built in. Preference: external and non-primary
     (desktop with two monitors), then external (laptop whose projector
     was made primary), then non-primary. None when only the operator's
-    screen exists — the caller then does NOT go fullscreen, or
-    rehearsing on a bare laptop would bury the console.
+    screen exists — the caller then shares that screen, and the console
+    has to be raised above the slides again.
     """
     if len(screens) < 2:
         return None
@@ -189,7 +189,8 @@ def to_embed_url(slide_url: str) -> str:
     """
     m = _DECK_ID_RE.search(slide_url or "")
     if not m:
-        raise ValueError(f"Google Slides の URL として解釈できません: {slide_url!r}")
+        raise ValueError(
+            f"Google Slides の URL または .pptx ファイルとして解釈できません: {slide_url!r}")
     published, deck_id = m.groups()
     prefix = "e/" if published else ""
     return (
@@ -198,19 +199,29 @@ def to_embed_url(slide_url: str) -> str:
     )
 
 
+def _normalize_deck(deck: str) -> str:
+    if not is_powerpoint_path(deck):
+        return to_embed_url(deck)
+    path = Path(deck.strip()).resolve()
+    if not path.is_file():
+        raise ValueError(f"PowerPoint ファイルが見つかりません: {path}")
+    return str(path)
+
+
 def resolve_decks(
     movements: list[dict], default_url: Optional[str]
 ) -> tuple[list[str], list[Optional[int]]]:
     """Decide which deck each movement shows.
 
-    Returns ``(decks, index)``: the distinct embed URLs to preload, in
-    first-use order, and per movement the position of its deck in
+    Returns ``(decks, index)``: the distinct decks to preload (embed URLs, or
+    absolute paths of PowerPoint files), in first-use order, and per movement the position of its deck in
     ``decks`` (None for a video movement, or a slides movement with
     neither its own ``slide_url`` nor a default — the dry-run case).
 
     Movements naming the same deck (in any URL form) share one entry, so
     the deck keeps its page across them, as with a single-deck config.
-    Raises ValueError naming the movement whose URL is not a Slides deck.
+    Raises ValueError naming the movement whose URL is not a Slides deck or
+    whose PowerPoint file does not exist.
     """
     decks: list[str] = []
     index: list[Optional[int]] = []
@@ -220,11 +231,11 @@ def resolve_decks(
             index.append(None)
             continue
         try:
-            embed = to_embed_url(url)
+            deck = _normalize_deck(url)
         except ValueError as exc:
             where = f"movements[{i}].slide_url" if movement.get("slide_url") else "--slide-url"
             raise ValueError(f"{where}: {exc}") from exc
-        if embed not in decks:
-            decks.append(embed)
-        index.append(decks.index(embed))
+        if deck not in decks:
+            decks.append(deck)
+        index.append(decks.index(deck))
     return decks, index

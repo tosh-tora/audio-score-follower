@@ -361,11 +361,16 @@ class AudioScoreFollowerApp:
             warning = "スライドの読み込みが30秒以内に完了しませんでした。URL を確認してください。"
             logger.error(warning)
             self.state.set_slide_controller_warning(warning)
-        elif self.slide_controller.video_problems:
-            warning = "再生できない動画があります: " + " / ".join(
-                self.slide_controller.video_problems
-            )
-            self.state.set_slide_controller_warning(warning)
+        else:
+            warnings = []
+            if self.slide_controller.deck_problems:
+                warnings.append("開けない PowerPoint があります: " + " / ".join(
+                    self.slide_controller.deck_problems))
+            if self.slide_controller.video_problems:
+                warnings.append("再生できない動画があります: " + " / ".join(
+                    self.slide_controller.video_problems))
+            if warnings:
+                self.state.set_slide_controller_warning("\n".join(warnings))
 
         self._bind_keys()
 
@@ -484,8 +489,19 @@ class AudioScoreFollowerApp:
             return False
         return self._load_movement(movement)
 
+    def _raise_console(self) -> None:
+        """Back above a fullscreen audience window on the same screen: the
+        operator needs 「▶ 演奏開始」 and the keys. Topmost only briefly, so
+        Alt+Tab can still bring the slides to the front."""
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.root.focus_force()
+        self.root.after(400, lambda: self.root.attributes("-topmost", False))
+
     def _push_audience_panel(self) -> None:
         """Recompute the audience panel and send it when it changed."""
+        if self.slide_controller.take_console_covered():
+            self._raise_console()
         try:
             view = build_panel_view(
                 self.state.get_all(), time.monotonic(), self._panel_view
@@ -1096,7 +1112,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--slide-url", required=False, default=None,
-        help="Google Slides のデッキ URL（/present・/edit・公開 URL のいずれでも可。/embed に自動変換）。"
+        help="Google Slides のデッキ URL、または PowerPoint ファイル (.pptx) のパス（URL は/present・/edit・公開 URL のいずれでも可。/embed に自動変換）。"
              "省略するとドライランモード（スライド操作・聴衆向け画面なし）。",
     )
     parser.add_argument(

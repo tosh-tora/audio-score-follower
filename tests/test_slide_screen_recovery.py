@@ -43,9 +43,6 @@ class _FakePage:
     def is_closed(self) -> bool:
         return self.closed
 
-    def goto(self, url: str, **_kw) -> None:
-        self.calls.append(("goto", url))
-
     def evaluate(self, js: str, arg=None):
         if self.closed:
             raise RuntimeError("Target page has been closed")
@@ -59,47 +56,32 @@ class _FakePage:
     def locator(self, _sel: str) -> _FakeLocator:
         return _FakeLocator()
 
+    def wait_for_function(self, _js: str) -> None:
+        pass
+
     def wait_for_timeout(self, _ms: int) -> None:
         pass
 
 
 class _FakeContext:
-    def __init__(self, browser: "_FakeBrowser") -> None:
-        self.browser = browser
+    """A persistent context: one Chromium with its one app window."""
 
-    def new_page(self) -> _FakePage:
-        page = _FakePage()
-        self.browser.pages.append(page)
-        return page
+    def __init__(self, args: list[str]) -> None:
+        self.args = args
+        self.pages = [_FakePage()]
 
     def close(self) -> None:
-        pass
-
-
-class _FakeBrowser:
-    def __init__(self) -> None:
-        self.connected = True
-        self.pages: list[_FakePage] = []
-
-    def is_connected(self) -> bool:
-        return self.connected
-
-    def new_context(self, **_kw) -> _FakeContext:
-        return _FakeContext(self)
-
-    def close(self) -> None:
-        self.connected = False
+        self.pages[0].closed = True
 
 
 class _FakePlaywright:
     def __init__(self) -> None:
-        self.browsers: list[_FakeBrowser] = []
+        self.contexts: list[_FakeContext] = []
         self.chromium = self
 
-    def launch(self, **_kw) -> _FakeBrowser:
-        b = _FakeBrowser()
-        self.browsers.append(b)
-        return b
+    def launch_persistent_context(self, _profile: str, *, args, **_kw) -> _FakeContext:
+        self.contexts.append(_FakeContext(args))
+        return self.contexts[-1]
 
     def __enter__(self):
         return self
@@ -109,7 +91,7 @@ class _FakePlaywright:
 
     @property
     def pages(self) -> list[_FakePage]:
-        return [p for b in self.browsers for p in b.pages]
+        return [p for c in self.contexts for p in c.pages]
 
 
 @pytest.fixture
@@ -171,8 +153,6 @@ def test_closed_window_reopens_with_deck_position_and_panel(fake_pw):
 
         new = fake_pw.pages[-1]
         assert new is not first
-        # Same browser (only the window was closed): no relaunch.
-        assert len(fake_pw.browsers) == 1
         # Each deck gets its own key sequence back, then deck 2 is shown.
         evals = [c for c in new.calls if c[0] in ("eval", "press")]
         assert ("eval", "i => window.asfShowDeck(i)", 0) in evals
@@ -271,19 +251,6 @@ def test_first_frame_and_paused_frame_are_restored(fake_pw, tmp_path):
         sc.stop()
 
 
-def test_dead_browser_is_relaunched(fake_pw):
-    sc, reopened = _start(fake_pw)
-    try:
-        sc.press("right")
-        _drain(sc)
-        fake_pw.browsers[0].connected = False
-        assert reopened.wait(3.0)
-        assert len(fake_pw.browsers) == 2
-        assert _presses(fake_pw.pages[-1]) == ["ArrowRight"]
-    finally:
-        sc.stop()
-
-
 def test_commands_sent_while_closed_apply_after_restore(fake_pw):
     sc, reopened = _start(fake_pw)
     try:
@@ -303,11 +270,11 @@ def test_failed_reopen_is_retried(fake_pw, monkeypatch):
         real_open = sc._open_screen
         fails = {"n": 1}
 
-        def flaky(p, browser):
+        def flaky(p):
             if fails["n"]:
                 fails["n"] -= 1
                 raise RuntimeError("launch failed")
-            return real_open(p, browser)
+            return real_open(p)
 
         sc._open_screen = flaky
         fake_pw.pages[0].closed = True
@@ -328,7 +295,8 @@ def test_no_reopen_after_stop(fake_pw):
 
 
 def _goto_urls(fake_pw) -> list[str]:
-    return [c[1] for page in fake_pw.pages for c in page.calls if c[0] == "goto"]
+    # --app: the window without an address bar.
+    return [next(a for a in c.args if a.startswith("--app=")) for c in fake_pw.contexts]
 
 
 def test_overlay_is_shown_by_default(fake_pw):
@@ -347,5 +315,46 @@ def test_no_status_overlay_holds_for_a_reopened_window(fake_pw):
         assert reopened.wait(3.0)
         urls = _goto_urls(fake_pw)
         assert len(urls) == 2 and all("overlay=0" in u for u in urls)
+    finally:
+        sc.stop()
+
+
+class _FakeCdp:
+    def __init__(self) -> None:
+        self.sent: list[tuple] = []
+
+    def send(self, method: str, params=None):
+        self.sent.append((method, params))
+        return {"windowId": 7}
+
+
+_LAPTOP = {"left": 0, "top": 0, "width": 1280, "height": 800, "isPrimary": True, "isInternal": True}
+_PROJECTOR = {**_LAPTOP, "left": 1280, "isPrimary": False, "isInternal": False}
+
+
+@pytest.mark.parametrize("screens, left, shared", [
+    ([_LAPTOP], 0, True), ([_LAPTOP, _PROJECTOR], 1280, False)])
+def test_goes_fullscreen_with_and_without_a_projector(screens, left, shared):
+    cdp = _FakeCdp()
+    context = types.SimpleNamespace(new_cdp_session=lambda _p: cdp)
+    page = types.SimpleNamespace(evaluate=lambda _js: screens)
+    assert SlideController._place_on_projector(context, page) is shared
+    # Naming a context fails for the default one, which --app windows use.
+    assert cdp.sent[0] == ("Browser.grantPermissions", {"permissions": ["windowManagement"]})
+    bounds = [p["bounds"] for m, p in cdp.sent if m == "Browser.setWindowBounds"]
+    assert bounds[1]["left"] == left + 50
+    assert bounds[-1] == {"windowState": "fullscreen"}
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_console_is_told_when_the_screen_opens_on_top_of_it(fake_pw, monkeypatch, shared):
+    monkeypatch.setattr(SlideController, "_place_on_projector", staticmethod(lambda c, p: shared))
+    sc, reopened = _start(fake_pw)
+    try:
+        assert sc.take_console_covered() is shared
+        assert sc.take_console_covered() is False  # once per opening
+        fake_pw.pages[0].closed = True
+        assert reopened.wait(3.0)
+        assert sc.take_console_covered() is shared
     finally:
         sc.stop()
