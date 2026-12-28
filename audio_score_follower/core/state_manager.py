@@ -151,8 +151,10 @@ class AppState:
         # The audience panel flashes 「人が調整！」 for a moment after it.
         # None = never.
         self.manual_adjust_at: Optional[float] = None
-        # How many such corrections since the movement was (re)loaded.
+        # How many such corrections since the movement was (re)loaded, and
+        # since the app started (never reset, so a reload keeps them).
         self.manual_adjust_count: int = 0
+        self.manual_adjust_total: int = 0
 
         # Playback movement (one untracked video): {"duration",
         # "started_at", "paused_at"} (seconds / time.monotonic(); None =
@@ -206,6 +208,7 @@ class AppState:
                 'inertia_cap_sec': self.inertia_cap_sec,
                 'manual_adjust_at': self.manual_adjust_at,
                 'manual_adjust_count': self.manual_adjust_count,
+                'manual_adjust_total': self.manual_adjust_total,
                 'playback': self.playback,
             }
 
@@ -373,6 +376,7 @@ class AppState:
         with self._lock:
             self.manual_adjust_at = time.monotonic()
             self.manual_adjust_count += 1
+            self.manual_adjust_total += 1
 
     def set_awaiting_first_sound(
         self, awaiting: bool, timeout_sec: float = 0.0

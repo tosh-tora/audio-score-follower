@@ -135,10 +135,16 @@ def test_both_trigger_markers_are_shown(root):
 
 def test_manual_adjustment_count_is_shown(root):
     gui = _build(root, warnings=False)
-    assert gui.label_manual_count.cget("text") == "人が調整\n0 回"
+    assert gui.label_manual_count.cget("text") == "この曲 0 回\n全曲 0 回"
+    gui.state.mark_manual_adjustment()
+    gui.state.set_movement(movement_id=2, xml_file="x", triggers=[])
     gui.state.mark_manual_adjustment()
     gui.update_display()
-    assert gui.label_manual_count.cget("text") == "人が調整\n1 回"
+    assert gui.label_manual_count.cget("text") == "この曲 1 回\n全曲 2 回"
+
+    gui.state.set_playback(duration=60.0)
+    gui.update_display()
+    assert gui.label_manual_count.cget("text") == "この曲 --\n全曲 2 回"
 
 
 def test_return_to_launcher_button_is_disabled_while_performing(root):
