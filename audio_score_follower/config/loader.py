@@ -113,8 +113,10 @@ class ConfigLoader:
 
     ``note`` (解説文) and ``author`` (解説を書いた人) are both optional
     free text on a trigger: neither is validated, and neither affects
-    slide control — they exist so the operator can tell from the log
-    which annotation fired and who wrote it.
+    slide control — they exist so the operator can tell from the console
+    and the log which annotation is up and who wrote it. ``title_note``
+    (optional, on the movement) is the same for the deck's first slide,
+    which no trigger describes.
     """
 
     def __init__(self, config_path: str):
@@ -175,6 +177,9 @@ class ConfigLoader:
                 if not isinstance(movement["input_wav"], str) or not movement["input_wav"].strip():
                     raise ConfigError(f"{mv}.input_wav: 音源ファイルのパス（文字列）が必要です")
                 movement["input_wav"] = self.resolve_path(movement["input_wav"])
+
+            if not isinstance(movement.get("title_note", ""), str):
+                raise ConfigError(f"{mv}.title_note: 1 枚目の文言（文字列）が必要です")
 
             if is_playback_movement(movement):
                 self._validate_playback(movement, mv)

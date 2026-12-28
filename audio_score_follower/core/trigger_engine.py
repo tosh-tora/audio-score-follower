@@ -101,6 +101,13 @@ class TriggerEngine:
         """
         with self._lock:
             self._fired_trigger_measures.clear()
+            self._publish_last_fired()
+
+    def _publish_last_fired(self) -> None:
+        """Tell the console which slide is up. Call after every change to
+        the fired set (scenes skipped in ``_pick_due_trigger`` are always
+        followed by a higher fire, which publishes)."""
+        self.state.set_last_fired(max(self._fired_trigger_measures, default=None))
 
     # -------------------------------------------------- trigger loop
     def _run_loop(self) -> None:
@@ -143,6 +150,7 @@ class TriggerEngine:
             self.cooldown.mark_triggered(measure)
             self.state.activate_cooldown(self._get_cooldown_seconds())
             self._fired_trigger_measures.add(measure)
+            self._publish_last_fired()
 
     @staticmethod
     def _count_is_trusted(snapshot: Dict) -> bool:
@@ -389,6 +397,7 @@ class TriggerEngine:
             self.cooldown.mark_triggered(measure)
             self.state.activate_cooldown(self._get_cooldown_seconds())
             self._fired_trigger_measures.add(measure)
+            self._publish_last_fired()
             if trusted and measure < current:
                 logger.info(
                     "Manual sync: slide caught up to measure %d; count stays at %d",
@@ -432,6 +441,7 @@ class TriggerEngine:
             self.execute_action("left", source="manual", trigger=last)
             self.cooldown.unmark_triggered(measure)
             self._fired_trigger_measures.discard(measure)
+            self._publish_last_fired()
             # Seek to a frame slightly BEFORE the measure's start so the
             # auto loop won't immediately re-fire on the next OLTW tick.
             # No post-seek catchup: the operator says the music is BEFORE

@@ -82,6 +82,7 @@ from audio_score_follower.core.result_handler import (
 )
 from audio_score_follower.core.score_mapper import ScoreMapper
 from audio_score_follower.core.slide_controller import NullSlideController, SlideController
+from audio_score_follower.core.slide_text import opening_slide
 from audio_score_follower.core.state_manager import AppState
 from audio_score_follower.core.trigger_engine import TriggerEngine
 from audio_score_follower.core.viz_feed import VizFeed, VizThresholds
@@ -561,6 +562,14 @@ class AudioScoreFollowerApp:
             self.worker.stop()
             self.worker = None
 
+    def _opening_slides(self, movement: dict) -> dict:
+        """First-slide texts of this and the next movement (set_movement args)."""
+        following = self.config.movements[self.config.current_movement_idx + 1:]
+        return {
+            "opening_slide": opening_slide(movement),
+            "next_opening_slide": opening_slide(following[0]) if following else "",
+        }
+
     def _load_movement(self, movement: dict) -> bool:
         if is_playback_movement(movement):
             return self._load_playback_movement(movement)
@@ -640,6 +649,7 @@ class AudioScoreFollowerApp:
             movement_number=self.config.current_movement_number(),
             total_movements=self.config.total_movements(),
             total_measures=loaded.total_measures,
+            **self._opening_slides(movement),
         )
         self.trigger_engine.reset_for_movement()
         if triggers:
@@ -726,6 +736,7 @@ class AudioScoreFollowerApp:
             triggers=[],
             movement_number=self.config.current_movement_number(),
             total_movements=self.config.total_movements(),
+            **self._opening_slides(movement),
         )
         self.trigger_engine.reset_for_movement()
         self.state.set_waiting_for_start(True)
