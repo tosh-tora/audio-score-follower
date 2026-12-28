@@ -442,3 +442,40 @@ def test_launcher_fits_with_a_playback_row(root, tmp_path, monkeypatch):
     assert root.winfo_reqheight() <= SCREEN_H - 40
     collected = win._collect_movement_rows()[1]
     assert (collected.video, collected.input_wav) == (long_video, rows[0].input_wav)
+
+
+# ------------------------------------------------------ スライド内容カード
+
+@pytest.mark.parametrize("warnings", [False, True], ids=["clean", "all-warnings"])
+def test_long_slide_text_is_cut_instead_of_growing_the_console(root, warnings):
+    gui = _build(root, warnings=warnings)
+    root.update()  # カードの実寸は、ウィンドウが表示されるまで 1px
+    gui.state.set_movement(
+        movement_id=1, xml_file="x", movement_number=1, total_movements=1,
+        triggers=[{"measure": 1, "note": "長い解説" * 200}, {"measure": 2, "note": "次" * 800}],
+    )
+    gui.state.set_last_fired(1)
+    if warnings:
+        gui.state.set_mismatch(True)
+    gui.update_display()
+    root.update_idletasks()
+    assert root.winfo_reqheight() <= SCREEN_H and root.winfo_reqwidth() <= SCREEN_W
+    for heading, label in gui._slide_rows:
+        assert label.cget("text").endswith("…")
+        assert label.winfo_reqheight() <= label.winfo_height()
+        assert label.winfo_reqwidth() <= label.winfo_width()
+
+
+def test_slide_card_shows_the_current_and_next_text(root):
+    gui = _build(root, warnings=False)
+    root.update()
+    gui.state.set_movement(
+        movement_id=1, xml_file="x", triggers=[{"measure": 9, "note": "解説"}],
+        total_movements=2, opening_slide="第1楽章", next_opening_slide="第4楽章",
+    )
+    gui.update_display()
+    assert [l.cget("text") for _, l in gui._slide_rows] == ["第1楽章", "解説"]
+    gui.state.set_last_fired(9)
+    gui.update_display()
+    assert [l.cget("text") for _, l in gui._slide_rows] == ["解説", "第4楽章"]
+    assert gui._slide_rows[1][0].cget("text") == "次の曲（2曲目）"

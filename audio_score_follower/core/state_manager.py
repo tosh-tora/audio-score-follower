@@ -81,6 +81,12 @@ class AppState:
         # the opening" are the same thing operationally.
         self.next_trigger_measure: Optional[int] = None
         self.prev_trigger_measure: int = DEFAULT_PREV_TRIGGER_MEASURE
+        # Highest trigger measure whose slide was sent (None = still on the
+        # opening slide), and the opening texts of this and the next
+        # movement ("" = unknown / no next). Read by slide_text.slide_preview.
+        self.last_fired_measure: Optional[int] = None
+        self.opening_slide: str = ""
+        self.next_opening_slide: str = ""
         # time.monotonic() until which auto-firing is held. A deadline, not
         # a flag cleared by a timer: with one timer per activation, an older
         # timer ended a newer cooldown early and two slides went by at once.
@@ -179,6 +185,9 @@ class AppState:
                 'triggers': self.current_triggers,
                 'next_trigger_measure': self.next_trigger_measure,
                 'prev_trigger_measure': self.prev_trigger_measure,
+                'last_fired_measure': self.last_fired_measure,
+                'opening_slide': self.opening_slide,
+                'next_opening_slide': self.next_opening_slide,
                 'mic_level_db': self.mic_level_db,
                 'silence_gate_active': self.silence_gate_active,
                 'mic_monitor_available': self.mic_monitor_available,
@@ -259,6 +268,8 @@ class AppState:
         movement_number: int = 1,
         total_movements: int = 1,
         total_measures: int = 0,
+        opening_slide: str = "",
+        next_opening_slide: str = "",
     ):
         """
         Set current movement context.
@@ -267,8 +278,13 @@ class AppState:
             movement_id: Movement ID from config
             xml_file: Path to MusicXML file
             triggers: List of trigger dicts
+            opening_slide: Text of this movement's first slide
+            next_opening_slide: Same for the next movement ("" = last one)
         """
         with self._lock:
+            self.opening_slide = opening_slide
+            self.next_opening_slide = next_opening_slide
+            self.last_fired_measure = None
             self.current_movement_id = movement_id
             self.current_xml_file = xml_file
             self.current_triggers = triggers
@@ -412,6 +428,11 @@ class AppState:
         """
         with self._lock:
             self.next_trigger_measure = measure_num
+
+    def set_last_fired(self, measure_num: Optional[int]):
+        """Record the highest trigger measure whose slide has been sent."""
+        with self._lock:
+            self.last_fired_measure = measure_num
 
     def set_prev_trigger(self, measure_num: Optional[int]):
         """

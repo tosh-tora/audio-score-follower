@@ -217,3 +217,18 @@ def test_powerpoint_slide_url_is_resolved_against_the_config(tmp_path):
 ])
 def test_is_powerpoint_path(deck, expected):
     assert is_powerpoint_path(deck) is expected
+
+
+# ---- movements[].title_note（デッキ 1 枚目の文言）
+
+def test_title_note_is_kept_and_must_be_text(tmp_path):
+    path = _write_config(tmp_path, [{"measure": 1}])
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["movements"][0]["title_note"] = "第4楽章\n断頭台への行進"
+    path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    assert ConfigLoader(str(path)).movements[0]["title_note"] == "第4楽章\n断頭台への行進"
+
+    config["movements"][0]["title_note"] = 4
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(ConfigError, match="title_note"):
+        ConfigLoader(str(path))

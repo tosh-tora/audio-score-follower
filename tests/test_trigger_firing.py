@@ -218,3 +218,23 @@ def test_undone_trigger_fires_again_when_the_music_reaches_it(run_loop):
     _at(engine, 6)
     run_loop(engine, 0.9)
     assert engine.slide_controller.presses == ["left", "right"]
+
+
+# ---- 操作コンソールの「表示中」 --------------------------------------------
+
+def test_last_fired_measure_follows_every_slide_change():
+    engine = _engine(TRIGGERS)
+
+    def shown():
+        return engine.state.get_all()["last_fired_measure"]
+
+    assert shown() is None
+    _at(engine, 14)  # 3 枚分飛んでも、送ったのは 1 枚
+    engine._poll_once()
+    assert shown() == 1
+    engine.advance_to_next_trigger()
+    assert shown() == 6
+    engine.back_to_prev_trigger()
+    assert shown() == 1
+    engine.reset_for_movement()
+    assert shown() is None

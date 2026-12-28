@@ -7,6 +7,7 @@ Tkinter GUI showing, grouped into cards:
 - 現在位置      : 小節（大きな数字）/ 全小節、拍
 - 追随の質      : 確信度
 - トリガー      : 前のトリガー / 次のトリガー、クールダウン
+- スライド内容  : 聴衆画面に表示中のスライドと次のスライドの文言
 - マイク        : 入力レベルと無音判定閾値
 - 追随モード    : waiting / tracking / inertia / capped + 開始・終了ボタン
 
@@ -26,6 +27,7 @@ import tkinter as tk
 from tkinter import font, messagebox
 from typing import Callable, List, Optional
 
+from audio_score_follower.core.slide_text import fit_text, slide_preview
 from audio_score_follower.core.state_manager import AppState
 from audio_score_follower.ui.audience_panel import resolve_status
 from audio_score_follower.ui.common import confidence_level, pick_font_family
@@ -55,6 +57,7 @@ _BEAT_FONT_SIZE = 26
 _CONFIDENCE_FONT_SIZE = 40
 _TRIGGER_FONT_SIZE = 22
 _COOLDOWN_FONT_SIZE = 14
+_SLIDE_TEXT_FONT_SIZE = 14
 _WARN_FONT_SIZE = 14
 _MIC_FONT_SIZE = 16
 _MODE_FONT_SIZE = 22
@@ -370,8 +373,9 @@ class FollowerGUI:
         # ----- 本体: 左に現在位置、右に追随の質とトリガー -----
         body = tk.Frame(self.root, bg=_BG)
         body.pack(fill="both", expand=True, padx=16, pady=(6, 0))
-        body.columnconfigure(0, weight=3, uniform="body")
-        body.columnconfigure(1, weight=2, uniform="body")
+        body.columnconfigure(0, weight=9, uniform="body")
+        body.columnconfigure(1, weight=7, uniform="body")
+        body.columnconfigure(2, weight=9, uniform="body")
         body.rowconfigure(0, weight=1)
 
         position_card = self._card(body, "現在位置（小節 / 拍）")
@@ -441,6 +445,34 @@ class FollowerGUI:
             bg=_CARD_BG, fg="#ef6c00",
         )
         self.label_cooldown.pack(anchor="w", padx=12, pady=(0, 8))
+
+        # ----- スライド内容カード: 表示中 / 次 -----
+        # 縦の予算が無いので列を足した。文言の長さがレイアウトを動かさない
+        # よう、器は自分の中身の大きさを要求しない（grid_propagate(False)）。
+        # 与えられた枠に収まる分だけを _render_slide_text が流し込む。
+        slide_card = self._card(body, "スライド内容（聴衆画面）")
+        slide_card.outer.grid(row=0, column=2, sticky="nsew", padx=(12, 0))  # type: ignore[attr-defined]
+        slide_box = tk.Frame(slide_card, bg=_CARD_BG, width=1, height=1)
+        slide_box.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        slide_box.grid_propagate(False)
+        slide_box.columnconfigure(0, weight=1)
+        self._slide_font = font.Font(family=family, size=_SLIDE_TEXT_FONT_SIZE)
+        self._slide_rows = []  # (heading, text label) for 表示中 / 次
+        self._slide_fit_keys: List[Optional[tuple]] = [None, None]
+        for i, fg in enumerate(("#1565c0", _MUTED_FG)):
+            heading = tk.Label(
+                slide_box, text="", font=(family, _CARD_TITLE_FONT_SIZE, "bold"),
+                bg=_CARD_BG, fg=fg, anchor="w",
+            )
+            heading.grid(row=2 * i, column=0, sticky="ew")
+            text = tk.Label(
+                slide_box, text="", font=self._slide_font, bg=_CARD_BG,
+                fg="#263238", justify="left", anchor="nw", padx=0, pady=0, bd=0,
+            )
+            text.grid(row=2 * i + 1, column=0, sticky="nsew")
+            slide_box.rowconfigure(2 * i + 1, weight=1, uniform="slide")
+            self._slide_rows.append((heading, text))
+        self._slide_box = slide_box
 
         # ----- マイクカード -----
         # 確信度はマイク入力に直結するので、本体のすぐ下・モードパネルの
@@ -739,6 +771,22 @@ class FollowerGUI:
             self.button_start.pack_forget()
             self._button_visible = False
 
+    def _render_slide_text(self, state: dict) -> None:
+        """Show the current / next slide's text, cut to the room there is."""
+        width = self._slide_box.winfo_width()
+        headings = sum(h.winfo_reqheight() for h, _ in self._slide_rows)
+        room = (self._slide_box.winfo_height() - headings) // 2
+        max_lines = max(1, room // self._slide_font.metrics("linespace"))
+        for i, (title, text) in enumerate(slide_preview(state)):
+            # Re-wrap only on change (100ms poll — .claude/rules/ui.md).
+            key = (title, text, width, max_lines)
+            if width <= 1 or key == self._slide_fit_keys[i]:
+                continue
+            self._slide_fit_keys[i] = key
+            heading, label = self._slide_rows[i]
+            heading.config(text=title)
+            label.config(text=fit_text(text, self._slide_font.measure, width, max_lines))
+
     def update_display(self):
         """Update GUI with current state."""
         try:
@@ -845,6 +893,8 @@ class FollowerGUI:
                 self.label_next_trigger.config(text=f"次: {next_trig} 小節目")
             else:
                 self.label_next_trigger.config(text="次: なし")
+
+            self._render_slide_text(state)
 
             # ----- 追随モード表示の更新 -----
             self._render_follower_mode(state)
