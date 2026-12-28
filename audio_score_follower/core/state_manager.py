@@ -151,6 +151,8 @@ class AppState:
         # The audience panel flashes 「人が調整！」 for a moment after it.
         # None = never.
         self.manual_adjust_at: Optional[float] = None
+        # How many such corrections since the movement was (re)loaded.
+        self.manual_adjust_count: int = 0
 
         # Playback movement (one untracked video): {"duration",
         # "started_at", "paused_at"} (seconds / time.monotonic(); None =
@@ -203,6 +205,7 @@ class AppState:
                 'inertia_elapsed_sec': self.inertia_elapsed_sec,
                 'inertia_cap_sec': self.inertia_cap_sec,
                 'manual_adjust_at': self.manual_adjust_at,
+                'manual_adjust_count': self.manual_adjust_count,
                 'playback': self.playback,
             }
 
@@ -302,6 +305,7 @@ class AppState:
             self.next_trigger_measure = None
             self.prev_trigger_measure = DEFAULT_PREV_TRIGGER_MEASURE
             self.performance_ended = False
+            self.manual_adjust_count = 0
             self.playback = None
 
     def set_mic_level(
@@ -368,6 +372,7 @@ class AppState:
         """Record that the operator just corrected the follower by hand."""
         with self._lock:
             self.manual_adjust_at = time.monotonic()
+            self.manual_adjust_count += 1
 
     def set_awaiting_first_sound(
         self, awaiting: bool, timeout_sec: float = 0.0

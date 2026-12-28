@@ -55,6 +55,7 @@ _MEASURE_FONT_SIZE = 100
 _MEASURE_TOTAL_FONT_SIZE = 30
 _BEAT_FONT_SIZE = 26
 _CONFIDENCE_FONT_SIZE = 40
+_MANUAL_COUNT_FONT_SIZE = 16
 _TRIGGER_FONT_SIZE = 22
 _COOLDOWN_FONT_SIZE = 14
 _SLIDE_TEXT_FONT_SIZE = 14
@@ -425,7 +426,14 @@ class FollowerGUI:
             bg=_CARD_BG,
             fg="gray",
         )
-        self.label_confidence.pack(anchor="w", padx=12, pady=(0, 6))
+        self.label_confidence.pack(side=tk.LEFT, padx=(12, 0), pady=(0, 6))
+        # 人が調整した回数（この曲で → / Space / ← を押した回数）。
+        # 確信度の右の空きに置き、縦の予算を使わない。
+        self.label_manual_count = tk.Label(
+            conf_card, text="人が調整\n0 回", font=(family, _MANUAL_COUNT_FONT_SIZE),
+            bg=_CARD_BG, fg=_MUTED_FG, justify="right",
+        )
+        self.label_manual_count.pack(side=tk.RIGHT, padx=(0, 12), pady=(0, 6))
 
         trigger_card = self._card(right, "トリガー（スライド送り）")
         trigger_card.outer.pack(fill="x", pady=(8, 0))  # type: ignore[attr-defined]
@@ -845,6 +853,12 @@ class FollowerGUI:
             color = _CONFIDENCE_COLORS[confidence_level(float(conf))]
             self.label_confidence.config(
                 text="--" if playback else f"{int(conf*100)}%", fg=color
+            )
+
+            # 動画再生の楽章は → / ← が効かないので数えるものが無い
+            self.label_manual_count.config(
+                text="人が調整\n--" if playback
+                else f"人が調整\n{state.get('manual_adjust_count', 0)} 回"
             )
 
             # ずれ検知警告 — 差分時のみ pack/forget（.claude/rules/ui.md）

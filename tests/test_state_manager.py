@@ -119,6 +119,16 @@ def test_mark_manual_adjustment_records_monotonic_time():
     assert before <= state.get_all()["manual_adjust_at"] <= time.monotonic()
 
 
+def test_manual_adjustments_are_counted_per_movement():
+    state = AppState()
+    assert state.get_all()["manual_adjust_count"] == 0
+    state.mark_manual_adjustment()
+    state.mark_manual_adjustment()
+    assert state.get_all()["manual_adjust_count"] == 2
+    state.set_movement(movement_id=2, xml_file="x.mxl", triggers=[])
+    assert state.get_all()["manual_adjust_count"] == 0
+
+
 def test_an_older_cooldown_does_not_cut_a_newer_one_short():
     state = AppState()
     state.activate_cooldown(0.1)
