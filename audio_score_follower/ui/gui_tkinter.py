@@ -69,8 +69,8 @@ _HINT_FONT_SIZE = 12
 _BG = "#eceff1"
 _CARD_BG = "#ffffff"
 _CARD_BORDER = "#cfd8dc"
-_CARD_TITLE_FG = "#78909c"
-_MUTED_FG = "#607d8b"
+_CARD_TITLE_FG = "#546e7a"
+_MUTED_FG = "#455a64"
 
 # Colour palette for the follower-mode panel, keyed by the status level
 # ``audience_panel.resolve_status`` returns. Picked for high contrast from
@@ -281,7 +281,7 @@ class FollowerGUI:
             text="[ファイル未読込]",
             font=(family, _HEADER_FONT_SIZE),
             bg=_BG,
-            fg="#90a4ae",
+            fg=_CARD_TITLE_FG,
             justify="right",
         )
         self.label_file.pack(side=tk.RIGHT)
@@ -570,7 +570,7 @@ class FollowerGUI:
             ),
             font=(family, _HINT_FONT_SIZE),
             bg=_BG,
-            fg="#90a4ae",
+            fg=_CARD_TITLE_FG,
             justify="center",
         )
         self.label_hints.pack(fill="x", padx=16, pady=(5, 6))
@@ -810,7 +810,7 @@ class FollowerGUI:
                 )
             else:
                 self.label_next_movement.config(
-                    text="次の曲: なし（最終曲）", fg="#b0bec5"
+                    text="次の曲: なし（最終曲）", fg="#607d8b"
                 )
 
             # ファイル名 or ロードエラーメッセージ
@@ -821,7 +821,7 @@ class FollowerGUI:
                 filename = state['xml_file'] or "[ファイル未読込]"
                 if isinstance(filename, str):
                     filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
-                self.label_file.config(text=filename, fg="#90a4ae")
+                self.label_file.config(text=filename, fg=_CARD_TITLE_FG)
 
             # 動画再生の楽章は追随しないので、小節・拍・確信度・トリガーは --
             playback = state.get('playback') is not None
